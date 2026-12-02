@@ -1,0 +1,39 @@
+services:
+  revival:
+    build: .
+    ports:
+      - "127.0.0.1:3083:3083"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3083"
+      APP_ORIGIN: ${APP_ORIGIN:-http://127.0.0.1:3083}
+      ACCESS_TOKEN: ${ACCESS_TOKEN:?Set a private access password of at least 24 characters in .env}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      RESPONSES_STATE_MODE: ${RESPONSES_STATE_MODE:-stateful}
+      MODEL_GPT35: ${MODEL_GPT35:-gpt-4.1-mini}
+      MODEL_GPT4: ${MODEL_GPT4:-gpt-4.1}
+      MODEL_CODE: ${MODEL_CODE:-gpt-4.1}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DATA_DIR: /app/data
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      MAX_SESSION_MB: ${MAX_SESSION_MB:-100}
+      EXECUTION_TIMEOUT_MS: ${EXECUTION_TIMEOUT_MS:-120000}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      FILE_TTL_HOURS: ${FILE_TTL_HOURS:-24}
+    volumes:
+      - revival-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1
+    restart: unless-stopped
+volumes:
+  revival-data:

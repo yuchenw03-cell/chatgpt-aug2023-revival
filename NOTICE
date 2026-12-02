@@ -1,0 +1,29 @@
+ChatGPT August 2023 Revival
+An independent, unofficial reconstruction of the July–August 2023 ChatGPT
+(GPT-4 Code Interpreter) web interface.
+
+This project is not affiliated with, endorsed by or sponsored by OpenAI.
+OpenAI and ChatGPT are trademarks of OpenAI.
+
+The MIT License in LICENSE applies to this project's own source code, tests,
+scripts and documentation. It does NOT apply to the following, which belong to
+their respective owners and are included only for this historical
+reconstruction:
+
+  - app/assets/avatars/gpt-35.png, app/assets/avatars/gpt-4.png and
+    app/assets/avatars/code-interpreter.png
+      Images of the OpenAI logo and 2023 ChatGPT interface marks, supplied by
+      the project owner. Replace these files before redistributing the project.
+
+  - prompts/code-interpreter-2023-07-12.txt and prompts/sources/
+      A community-captured excerpt of the 2023 ChatGPT Code Interpreter system
+      prompt, quoted with attribution from
+      https://github.com/SkalskiP/awesome-chatgpt-code-interpreter-experiments
+      (see prompts/manifest.json).
+
+  - Third-party packages installed by npm or pip, which keep their own
+    licenses.
+
+Referenced projects and every dependency are credited in ACKNOWLEDGEMENTS.md.
+Trademark, font and historical-material boundaries are described in
+THIRD_PARTY_NOTICES.md.

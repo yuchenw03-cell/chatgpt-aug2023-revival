@@ -1,0 +1,20 @@
+{
+  "retrieved":"2026-12-01",
+  "repositories":[
+    {"directory":"chatbot-ui","repository":"mckaywrigley/chatbot-ui","commit":"863d8d8121b0bcb82945b4c25532daaaec6f7f18","date":"2023-03-31T09:22:56Z","branch":"legacy","purpose":"Main historical frontend reference; MIT; independent modern implementation"},
+    {"directory":"chatgpt-source-watch","repository":"0xdevalias/chatgpt-source-watch","commit":"00cab3d46aaf40e20145402aa58226bb881fa092","date":"2023-07-07T07:36:28Z","purpose":"Research only; orig/unpacked are third-party copyright, excluded from application, Git and distribution"},
+    {"directory":"gpt-code-ui","repository":"ricklamers/gpt-code-ui","commit":"82dbd1dc0803c7682a34fcb6df70082e6f08ef6f","date":"2023-07-29T12:19:16Z","purpose":"Code Interpreter interaction and architecture reference; exact user-specified date absent, chose latest July 2023 commit"},
+    {"directory":"librechat","repository":"LibreChat-AI/LibreChat","commit":"ffcfb69dee0aa7fb2e739784101af5900702232f","date":"2023-03-15T23:06:41Z","purpose":"Secondary historical layout reference; original project was named ChatGPT Clone"}
+  ],
+  "screenshots":[
+    {"file":"model-menu.png","source":"https://community.openai.com/t/unable-to-find-code-interpreter/292394/4","url":"https://us1.discourse-cdn.com/openai1/original/3X/5/f/5f6691631767607223468b67dbaf63c1c9000de7.png","date":"2023-07-13","notes":"Real user screenshot with red annotation; use menu layout only"},
+    {"file":"home-july13.jpeg","source":"https://community.openai.com/t/unable-to-find-code-interpreter/292394/3","url":"https://us1.discourse-cdn.com/openai1/original/3X/0/9/09e2c577680e7587d2c28fbed8646a5766157805.jpeg","date":"2023-07-13","notes":"Screenshot inside macOS Preview; not a full-page or native-resolution reference"},
+    {"file":"settings.png","source":"https://community.openai.com/t/unable-to-find-code-interpreter/292394/6","url":"https://us1.discourse-cdn.com/openai1/original/3X/f/b/fb5beb6d6b38d2af56c8fc128ef276b16490c676.png","date":"2023-07-20","notes":"Beta settings screenshot; 680px dialog within 756px image"},
+    {"file":"code-july13.png","source":"https://community.openai.com/t/is-code-interpreter-having-problem/297284","url":"https://us1.discourse-cdn.com/openai1/original/3X/4/b/4bdc9a2bef79a44214c4154052d7c7d8b4d45259.png","date":"2023-07-13","notes":"AIPRM extension visible; do not copy its watermark, avatar or modified output"}
+  ],
+  "apiDocumentation":[
+    "https://developers.openai.com/api/docs/guides/tools-code-interpreter",
+    "https://developers.openai.com/api/docs/models/gpt-4.1",
+    "https://developers.openai.com/api/docs/models/gpt-4.1-mini"
+  ]
+}

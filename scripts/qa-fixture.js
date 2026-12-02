@@ -1,0 +1,35 @@
+async (page) => {
+  await page.setViewportSize({width:1440,height:900});
+  const checks=[];
+  const check=(value,name)=>{if(!value)throw new Error(name);checks.push(name);};
+  check(await page.evaluate(()=>!window.fixtureXSS),'raw HTML does not execute');
+  check(await page.locator('.katex').count()>0,'math is rendered');
+  check(await page.locator('.hljs').count()>0,'code is highlighted');
+  const hide = page.getByRole('button',{name:'Hide work',exact:true});
+  if(await hide.count())await hide.click();
+  await page.getByRole('button',{name:'Show work',exact:true}).click();
+  const downloadPromise=page.waitForEvent('download');
+  await page.getByRole('link',{name:'fixture.csv',exact:true}).first().click();
+  const download=await downloadPromise;
+  check(download.suggestedFilename()==='fixture.csv','generated-file download filename');
+  await download.saveAs('output/playwright/fixture-download.csv');
+  await page.getByRole('button',{name:'Edit message',exact:true}).first().click();
+  await page.getByRole('textbox',{name:'Edit message',exact:true}).fill('TEST_FIXTURE_ONLY: edited user message');
+  await page.getByRole('button',{name:'Save & Submit',exact:true}).click();
+  await page.getByRole('button',{name:'Regenerate response',exact:true}).waitFor();
+  check(await page.getByRole('article').first().getByText('TEST_FIXTURE_ONLY: edited user message',{exact:true}).isVisible(),'message edit submits and replaces future branch');
+  await page.getByRole('button',{name:'Regenerate response',exact:true}).click();
+  await page.getByRole('button',{name:'Regenerate response',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Show work',exact:true}).click();
+  await page.screenshot({path:'output/playwright/fixture-work-panel.png'});
+  await page.getByRole('textbox',{name:'Send a message',exact:true}).fill('SLOW_FIXTURE stop from browser');
+  await page.getByRole('button',{name:'Send message',exact:true}).click();
+  await page.getByRole('button',{name:'Stop generating',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Stop generating',exact:true}).click();
+  await page.getByRole('button',{name:'Regenerate response',exact:true}).waitFor();
+  check(await page.getByText('Generation stopped.',{exact:true}).count()>0,'stop generating works');
+  await page.reload();
+  await page.getByRole('navigation').first().getByRole('button',{name:/TEST_FIXTURE/}).first().waitFor();
+  check(await page.getByRole('navigation').first().getByRole('button',{name:/TEST_FIXTURE/}).count()>0,'history persists across reload');
+  return {scope:'SYNTHETIC HTTP PROTOCOL FIXTURE ONLY; no model or Python execution',checks};
+}

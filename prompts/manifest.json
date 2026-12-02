@@ -1,0 +1,19 @@
+{
+  "id": "code-interpreter-2023-07-12",
+  "title": "Code Interpreter · 2023-07-12 capture",
+  "provenance": "community-capture",
+  "captureDate": "2023-07-12",
+  "sourceRepository": "https://github.com/SkalskiP/awesome-chatgpt-code-interpreter-experiments",
+  "sourceSection": "Accessing Code Interpreter System Prompt / full system prompt",
+  "sourceLocalPath": "<download>/awesome-chatgpt-code-interpreter-experiments-master/README.md",
+  "sourceReadmeSha256": "7fa4174dbd75e1c6e6fb253d6f47e634ae69820c9081c18496146448d290fe71",
+  "sourceLines": {
+    "start": 82,
+    "end": 94
+  },
+  "sourceScreenshot": "https://github.com/SkalskiP/awesome-chatgpt-code-interpreter-experiments/assets/26109316/3176db98-5317-4f01-81d2-e152398120a7",
+  "rawQuoteSha256": "07c5aca428dda0f21ca9459a29965e63f21c473e17137779ce7fd89df153ee90",
+  "promptSha256": "fad7a10bbe66e170dcdae16491c1af913db66ffaa0e05f3462d869dc2991127e",
+  "normalization": "Removed Markdown blockquote markers and decoded doubled backslashes only for the four LaTeX delimiters. Preserved prompt wording and historical dates.",
+  "verification": "User-provided community transcript; not independently authenticated as an official, complete or universal ChatGPT prompt."
+}
