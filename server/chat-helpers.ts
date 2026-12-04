@@ -264,3 +264,127 @@ export function capWindow(
   if (inside.length < cap.messages) return { allowed: true };
   return { allowed: false, resetAt: inside[inside.length - cap.messages] + cap.windowMs };
 }
+
+/** Rough token estimate: ~4 ASCII characters per token, 1 per other character. */
+export function estimateTokens(text: string): number {
+  let ascii = 0;
+  let other = 0;
+  for (const ch of text) {
+    if (ch.charCodeAt(0) < 128) ascii++;
+    else other++;
+  }
+  return Math.ceil(ascii / 4) + other + 4;
+}
+
+/**
+ * A short signature of a failed Python run (normally the final
+ * "SomeError: message" line), used to spot the same error repeating.
+ */
+export function errorSignature(logs: string): string | undefined {
+  const lines = logs
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const errorLine =
+    [...lines].reverse().find((l) => /^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt)\b/.test(l)) ||
+    lines.at(-1);
+  return errorLine ? errorLine.replace(/0x[0-9a-f]+/gi, "0x").slice(0, 200) : undefined;
+}
+
+/**
+ * Cuts long tool output to about `maxTokens` (estimateTokens scale), keeping
+ * the beginning and the end, the way long Code Interpreter output was elided.
+ */
+export function truncateForModel(text: string, maxTokens: number): string {
+  if (estimateTokens(text) <= maxTokens) return text;
+  const chars = Array.from(text);
+  const half = Math.max(16, Math.floor(maxTokens / 2) - 16);
+  const take = (from: string[]) => {
+    let cost = 0;
+    let n = 0;
+    for (const ch of from) {
+      cost += ch.charCodeAt(0) < 128 ? 0.25 : 1;
+      if (cost > half) break;
+      n++;
+    }
+    return n;
+  };
+  const headLen = take(chars);
+  const tailLen = take([...chars].reverse());
+  if (headLen + tailLen >= chars.length) return text;
+  const omitted = chars.length - headLen - tailLen;
+  return (
+    chars.slice(0, headLen).join("") +
+    `\n[... ${omitted} characters truncated ...]\n` +
+    chars.slice(chars.length - tailLen).join("")
+  );
+}
+
+/**
+ * Optional "2023 context window": keep the newest messages that fit the
+ * budget. The last message is always kept, so the current turn is never lost.
+ */
+export function trimToTokenBudget<T>(items: T[], budget: number): T[] {
+  const kept: T[] = [];
+  let used = 0;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const content = (items[i] as { content?: unknown }).content;
+    const cost = estimateTokens(
+      typeof content === "string" ? content : JSON.stringify(content ?? "")
+    );
+    if (kept.length && used + cost > budget) break;
+    kept.unshift(items[i]);
+    used += cost;
+  }
+  return kept;
+}
+
+/** 2023 ChatGPT context sizes: GPT-4 8K, GPT-3.5 4K. */
+export function contextLimits(model: "gpt35" | "gpt4") {
+  const window = model === "gpt4" ? 8192 : 4096;
+  const maxOutput = model === "gpt4" ? 2048 : 1024;
+  // Leave room for the system prompt and the reply.
+  return { window, maxOutput, historyBudget: window - maxOutput - 1000 };
+}
+
+/**
+ * File names a reply links under /mnt/data (sandbox:/mnt/data/x, sandbox:x
+ * or a bare /mnt/data/x link target) that are not in `known`.
+ */
+export function findMissingSandboxRefs(text: string, known: string[]): string[] {
+  const names = new Set<string>();
+  const re = /\]\(\s*(sandbox:(?:\/mnt\/data\/)?|\/mnt\/data\/)([^)\s]+)\s*\)/g;
+  for (const m of text.matchAll(re)) {
+    let name = m[2].split("/").at(-1) || "";
+    try {
+      name = decodeURIComponent(name);
+    } catch {}
+    if (name) names.add(name);
+  }
+  const knownSet = new Set(known);
+  return [...names].filter((n) => !knownSet.has(n));
+}
+
+/** Splits text into roughly one-token pieces (≈4 ASCII chars or 1 other char). */
+export function tokenChunks(text: string): string[] {
+  const out: string[] = [];
+  let buf = "";
+  for (const ch of text) {
+    if (ch.charCodeAt(0) >= 128) {
+      if (buf) out.push(buf);
+      out.push(ch);
+      buf = "";
+      continue;
+    }
+    buf += ch;
+    if (buf.length >= 4 && /\s/.test(ch)) {
+      out.push(buf);
+      buf = "";
+    } else if (buf.length >= 8) {
+      out.push(buf);
+      buf = "";
+    }
+  }
+  if (buf) out.push(buf);
+  return out;
+}

@@ -87,6 +87,20 @@ test(
       ).json();
       assert.equal(after.messages.length, 4);
 
+      // Optional features → Unlimited GPT-4 messages skips the cap.
+      const unlimited = await post("/chats/" + chat.id + "/messages", {
+        text: "CAP_UNLIMITED",
+        options: { unlimitedGpt4: true },
+      });
+      assert.equal(unlimited.status, 200);
+      assert.match(await unlimited.text(), /"status":"completed"/);
+      // Unlimited messages are not counted, and the cap still applies without the option.
+      const stillCapped = await post("/chats/" + chat.id + "/messages", {
+        text: "CAP_FOUR",
+      });
+      assert.equal(stillCapped.status, 429);
+      await stillCapped.text();
+
       // GPT-3.5 chats are never capped.
       const free = await (
         await post("/chats", { model: "gpt35", mode: "default", plugins: [] })

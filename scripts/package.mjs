@@ -46,6 +46,7 @@ const exclude = [
   /^\.env\.(?!example$)/,
   /^references\/.*\.(png|jpe?g|tar\.gz)$/,
   /(^|\/)\.DS_Store$/,
+  /^ALL_PROMPTS_SUMMARY\.md$/, // local analysis notes, not part of the app
 ];
 const files = execFileSync(
   "git",

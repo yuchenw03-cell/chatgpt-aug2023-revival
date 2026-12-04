@@ -8,39 +8,40 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fixtureProvider } from "./fixture-provider.ts";
 import { buildInstructions, buildToolBudgetBlock } from "../server/prompts.ts";
 
-test("tool budget prompt instructions communicate remaining budget, final chance, and paused synthesis mode", () => {
-  const normal = buildInstructions("plugins", {
-    toolBudget: {
-      maxRounds: 5,
-      usedRounds: 1,
-      maxCalls: 8,
-      usedCalls: 1,
-      tripped: false,
-    },
-  });
-  assert.match(normal, /at most 5 tool rounds and 8 total tool calls/i);
-  assert.match(normal, /1\/5 rounds used \(4 remaining\)/);
-  assert.doesNotMatch(normal, /FINAL TOOL CHANCE/);
+test("tool budget instructions are identical for every budget state (cacheable prefix)", () => {
+  const states = [
+    { maxRounds: 5, usedRounds: 1, maxCalls: 8, usedCalls: 1, tripped: false },
+    { maxRounds: 5, usedRounds: 4, maxCalls: 8, usedCalls: 4, tripped: false },
+    { maxRounds: 12, usedRounds: 12, maxCalls: 24, usedCalls: 20, tripped: true },
+  ];
+  const blocks = states.map((b) => buildToolBudgetBlock(b));
+  assert.equal(new Set(blocks).size, 1);
+  const block = blocks[0];
+  assert.match(block, /_tool_budget/);
+  assert.match(block, /FINAL_ROUND_WARNING/);
+  assert.match(block, /CIRCUIT_BREAKER_TRIPPED/);
+  assert.match(block, /Do NOT attempt any further tool calls/);
+  assert.doesNotMatch(block, /\d+ tool rounds/);
+  assert.equal(buildToolBudgetBlock(undefined), "");
+  const now = new Date("2026-12-03T10:00:00Z");
+  for (const mode of ["code", "plugins"] as const)
+    assert.equal(
+      buildInstructions(mode, { now, executor: "docker", toolBudget: states[0] }),
+      buildInstructions(mode, { now, executor: "docker", toolBudget: states[2] })
+    );
+});
 
-  const finalRound = buildToolBudgetBlock({
-    maxRounds: 5,
-    usedRounds: 4,
-    maxCalls: 8,
-    usedCalls: 4,
-    tripped: false,
+test("docker prompt lists the image's libraries, with the old list as fallback", () => {
+  const withLabel = buildInstructions("code", {
+    executor: "docker",
+    sandboxLibraries: ["pandas", "SciPy", "scikit-learn"],
   });
-  assert.match(finalRound, /FINAL TOOL CHANCE/);
-  assert.match(finalRound, /1 tool round\(s\)/);
-
-  const tripped = buildToolBudgetBlock({
-    maxRounds: 5,
-    usedRounds: 5,
-    maxCalls: 8,
-    usedCalls: 5,
-    tripped: true,
-  });
-  assert.match(tripped, /Tool access paused — direct final report required/);
-  assert.match(tripped, /Do NOT attempt any further tool calls/);
+  assert.match(withLabel, /Installed libraries include pandas, SciPy and scikit-learn\./);
+  const fallback = buildInstructions("code", { executor: "docker" });
+  assert.match(
+    fallback,
+    /Installed libraries include pandas, numpy, matplotlib, Pillow, openpyxl and pypdf\./
+  );
 });
 
 test(
@@ -136,17 +137,16 @@ test(
       );
       // Round 1, 2, 3 + initial tools:[] attempt (400 rejected by strict fixture) + fallback tool_choice:"none"
       assert.equal(responseReqs.length, 5);
-      assert.match(
-        responseReqs[0].body.instructions,
-        /at most 3 tool rounds and 3 total tool calls/
-      );
-      assert.match(responseReqs[2].body.instructions, /FINAL TOOL CHANCE/);
+      // The instructions never change within a reply (cacheable prefix);
+      // the live budget travels in each tool result's _tool_budget.
+      assert.match(responseReqs[0].body.instructions, /_tool_budget/);
+      for (const r of responseReqs)
+        assert.equal(r.body.instructions, responseReqs[0].body.instructions);
+      const round2Output = JSON.parse(responseReqs[2].body.input[0].output);
+      assert.equal(round2Output._tool_budget.status, "FINAL_ROUND_WARNING");
+      assert.equal(round2Output._tool_budget.rounds_limit, 3);
       assert.deepEqual(responseReqs[3].body.tools, []);
       assert.equal(responseReqs[4].body.tool_choice, "none");
-      assert.match(
-        responseReqs[4].body.instructions,
-        /Tool access paused — direct final report required/
-      );
       // Final round tool output carried CIRCUIT_BREAKER_TRIPPED metadata to the model
       const lastToolOutput = JSON.parse(responseReqs[4].body.input[0].output);
       assert.equal(lastToolOutput._tool_budget.status, "CIRCUIT_BREAKER_TRIPPED");

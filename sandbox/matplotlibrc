@@ -1,0 +1,9 @@
+# Sandbox matplotlib defaults. Latin text uses DejaVu Sans; Chinese, Japanese and
+# Korean characters fall back glyph by glyph to Noto Sans CJK (fonts-noto-cjk).
+# Per-glyph fallback only walks the fonts named in font.family (a generic
+# "sans-serif" resolves to a single font), so both are listed here. Matplotlib
+# registers the collection under its first face name, "Noto Sans CJK JP"; that
+# face also contains every simplified and traditional Chinese character.
+font.family: DejaVu Sans, Noto Sans CJK JP
+font.sans-serif: DejaVu Sans, Noto Sans CJK JP
+axes.unicode_minus: False

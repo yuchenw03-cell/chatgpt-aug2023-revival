@@ -69,7 +69,7 @@ MODEL_GPT4=<网关上的模型名>
 MODEL_CODE=<支持 function calling 的模型名>
 CODE_EXECUTOR=docker             # Python 在本机 Docker 沙箱里执行
 DOCKER_CONTEXT=colima-july2023-revival
-DOCKER_SANDBOX_IMAGE=july2023-python:1
+DOCKER_SANDBOX_IMAGE=july2023-python:2
 ```
 
 **怎么判断选 A 还是 B**：
@@ -92,7 +92,7 @@ DOCKER_SANDBOX_IMAGE=july2023-python:1
 ./scripts/setup-sandbox.sh
 ```
 
-- **macOS**：自动安装 Colima 和 Docker CLI；启动专用虚拟机 `july2023-revival`（2 CPU / 2 GB / 12 GB，不共享宿主目录）；构建 Python 镜像 `july2023-python:1`。约需 3–8 分钟，取决于网速。
+- **macOS**：自动安装 Colima 和 Docker CLI；启动专用虚拟机 `july2023-revival`（2 CPU / 2 GB / 12 GB，不共享宿主目录）；构建 Python 镜像 `july2023-python:2`。约需 3–8 分钟，取决于网速。
 - **Linux**：使用现有的 Docker Engine 构建镜像。之后把 `.env` 里的 `DOCKER_CONTEXT` 改成 `default`（或你实际使用的 context）。
 
 检查是否就绪：
@@ -101,7 +101,7 @@ DOCKER_SANDBOX_IMAGE=july2023-python:1
 docker --context colima-july2023-revival images july2023-python
 ```
 
-能看到 `july2023-python   1` 就说明镜像已就绪。
+能看到 `july2023-python   2` 就说明镜像已就绪。
 
 ---
 

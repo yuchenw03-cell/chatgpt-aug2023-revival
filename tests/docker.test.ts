@@ -48,7 +48,12 @@ test(
       assert.equal(meta.HostConfig.ReadonlyRootfs, true);
       assert.equal(meta.Config.User, "1000:1000");
       assert.deepEqual(meta.HostConfig.CapDrop, ["ALL"]);
-      assert.equal(meta.HostConfig.Memory, 512 * 1024 ** 2);
+      const { config } = await import("../server/config.ts");
+      assert.equal(meta.HostConfig.Memory, config.sandboxMemoryMb * 1024 ** 2);
+      assert.match(
+        JSON.stringify(meta.HostConfig.Tmpfs),
+        new RegExp(`size=${config.sandboxDataMb}m`)
+      );
       assert.equal(meta.HostConfig.PidsLimit, 64);
       assert.equal(meta.HostConfig.Binds, null);
       assert.ok(

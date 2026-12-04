@@ -20,7 +20,7 @@
   - Custom instructions、快捷键（⌘/，含 ⌘⇧⌫ 删除会话）、分享链接。
   - 8 月 3 日的 Suggested replies（回复后的建议追问）；Data controls 中的 Chat history & training 开关（关闭后新会话不进侧栏，30 天后删除）。
   - 2023 风格的错误提示（一句话 + Details）；本地 Python 沙箱状态检测；Free 账号不显示 Beta；可选的 GPT-4 “50 条 / 3 小时” 模拟限额（`GPT4_CAP`）。
-- **其他**：本地账号与模拟 $20/月 Plus；10 个本地重建插件（含 DeepSeek 联网搜索）。
+- **其他**：本地账号与模拟 $20/月 Plus；14 个本地重建插件：联网搜索（DeepSeek）、网页阅读、arXiv、Wikipedia、符号数学、Diagrams（Mermaid 本地绘制）、Image Generator（`MODEL_IMAGE`）、Market Quotes、Maps & Routes、天气、汇率与金融计算、单位换算、世界时钟、QR Code。
 
 ## 快速开始
 

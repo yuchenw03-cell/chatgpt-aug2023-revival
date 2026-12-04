@@ -62,6 +62,37 @@ export function fixtureProvider({
         },
       });
     }
+    // Simulates a text-only model: image input with this marker is refused.
+    if (
+      url === "/v1/responses" &&
+      JSON.stringify(body.input || "").includes("TEST_REJECT_IMAGES") &&
+      JSON.stringify(body.input || "").includes('"input_image"')
+    ) {
+      res.statusCode = 400;
+      return json({
+        error: { message: "This model does not support image input" },
+      });
+    }
+    // Image model (Image Generator plugin): a 1×1 PNG, or a refusal on request.
+    if (url === "/v1/images/generations") {
+      if (String(body.prompt || "").includes("SQUARE_ONLY") && body.size !== "1024x1024") {
+        res.statusCode = 400;
+        return json({ error: { message: "size not supported (fixture)" } });
+      }
+      if (String(body.prompt || "").includes("FAIL_IMAGE")) {
+        res.statusCode = 400;
+        return json({ error: { message: "image model unavailable (fixture)" } });
+      }
+      return json({
+        created: 1,
+        data: [
+          {
+            b64_json:
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+          },
+        ],
+      });
+    }
     if (req.method === "DELETE") return json({ deleted: true });
     if (url === "/v1/tools/search") {
       if (!req.headers.authorization?.startsWith("Bearer sk-")) {
@@ -274,7 +305,22 @@ export function fixtureProvider({
           call_id: "call_fixture",
           name: fnName,
           arguments:
-            fnName === "world_time"
+            fnName === "diagram_maker"
+              ? JSON.stringify({
+                  title: "Flow",
+                  // "MERMAID:<source>" in the message picks the diagram (UI checks).
+                  mermaid: userText.includes("MERMAID:")
+                    ? userText.split("MERMAID:")[1].trim()
+                    : "flowchart LR\n  A --> B",
+                })
+              : fnName === "generate_image"
+              ? JSON.stringify({
+                  prompt: userText.includes("SQUARE_ONLY") ? "SQUARE_ONLY cat" : "A watercolour cat",
+                  shape: "landscape",
+                })
+              : fnName === "qr_code"
+              ? '{"text":"https://example.com/menu","label":"menu"}'
+              : fnName === "world_time"
               ? '{"timezone":"UTC"}'
               : fnName === "internet_search"
               ? '{"query":"DeepSeek Search API 2026","count":2}'
@@ -286,6 +332,18 @@ export function fixtureProvider({
           activeMode === "loop" || activeMode === "parallel"
             ? "DIRECT SYNTHESIS REPORT: Tool access was paused cleanly after reaching the budget, and all gathered conversion results (2000 m / 1000 m) have been summarized directly."
             : "TEST FIXTURE ONLY — this is not a model response or Python execution.\n\n**Markdown** and \\(x^2\\). Display: \\[\\frac{1}{2}\\]. Price: $20.\n\n```python\nprint(2 + 2)\n# Literal \\(code\\) stays code\n```\n\n<script>window.fixtureXSS = true</script>";
+        // A long answer that keeps streaming: 10 deltas over ~3 s.
+        if (userText.includes("SLOW_STREAM_FIXTURE")) {
+          for (let k = 0; k < 10; k++) {
+            await new Promise((r) => setTimeout(r, 300));
+            send("response.output_text.delta", {
+              item_id: "msg_fixture",
+              content_index: 0,
+              output_index: output.length,
+              delta: "",
+            });
+          }
+        }
         send("response.output_text.delta", {
           item_id: "msg_fixture",
           content_index: 0,

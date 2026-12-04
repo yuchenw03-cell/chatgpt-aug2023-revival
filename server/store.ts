@@ -15,6 +15,7 @@ import type {
   CustomInstructions,
   Invoice,
   PlanTier,
+  PluginPrefs,
   SearchPluginStatus,
   SharedChat,
   ShareSummary,
@@ -42,6 +43,24 @@ CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,user_id TEXT NOT NULL RE
   }[];
   if (!cols.some((c) => c.name === "user_id")) {
     db.exec("ALTER TABLE sessions ADD COLUMN user_id TEXT");
+  }
+  // Shared links: anonymous unless the owner chooses "Share your name".
+  const shareCols = db.prepare("PRAGMA table_info(shares)").all() as {
+    name: string;
+  }[];
+  if (!shareCols.some((c) => c.name === "anonymous")) {
+    db.exec("ALTER TABLE shares ADD COLUMN anonymous INTEGER NOT NULL DEFAULT 1");
+  }
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS share_reports(id TEXT PRIMARY KEY,share TEXT NOT NULL,reasons TEXT NOT NULL,text TEXT NOT NULL,created INTEGER NOT NULL)"
+  );
+  // Plugin store: installed / enabled plugins follow the account.
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS plugin_prefs(owner TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,installed TEXT NOT NULL,enabled TEXT NOT NULL,updated INTEGER NOT NULL)"
+  );
+  // When this session last logged in (Delete account needs a recent login).
+  if (!cols.some((c) => c.name === "logged_in_at")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN logged_in_at INTEGER");
   }
 }
 // After a restart, interrupted generations must never appear completed.
@@ -102,6 +121,7 @@ export type Session = {
   expires: number;
   authenticated: number;
   user_id?: string | null;
+  logged_in_at?: number | null;
 };
 export function session(token: string) {
   return db
@@ -235,7 +255,11 @@ export function getOrCreateDemoUser(): UserAccount {
 }
 export function bindSessionUser(sessionId: string, userId: string | null) {
   if (userId) ensureUserOwnerAnchor(userId);
-  db.prepare("UPDATE sessions SET user_id=? WHERE id=?").run(userId, sessionId);
+  db.prepare("UPDATE sessions SET user_id=?,logged_in_at=? WHERE id=?").run(
+    userId,
+    userId ? Date.now() : null,
+    sessionId
+  );
 }
 export function listInvoices(userId: string): Invoice[] {
   const rows = db
@@ -424,6 +448,19 @@ function maskApiKey(key: string): string {
   if (trimmed.length <= 8) return "••••";
   return trimmed.slice(0, 4) + "••••" + trimmed.slice(-4);
 }
+export function getPluginPrefs(owner: string): PluginPrefs | null {
+  const row = db
+    .prepare("SELECT installed,enabled FROM plugin_prefs WHERE owner=?")
+    .get(owner) as { installed: string; enabled: string } | undefined;
+  if (!row) return null;
+  return { installed: JSON.parse(row.installed), enabled: JSON.parse(row.enabled) };
+}
+export function setPluginPrefs(owner: string, prefs: PluginPrefs) {
+  db.prepare(
+    "INSERT INTO plugin_prefs VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET installed=excluded.installed,enabled=excluded.enabled,updated=excluded.updated"
+  ).run(owner, JSON.stringify(prefs.installed), JSON.stringify(prefs.enabled), Date.now());
+  return prefs;
+}
 export function getSearchPluginConfig(owner: string): {
   apiKey: string;
   baseURL: string;
@@ -506,14 +543,26 @@ function snapshotMessages(c: Chat): Chat["messages"] {
     }));
 }
 export function shareForChat(chatId: string, owner: string) {
-  return db
-    .prepare("SELECT id,title FROM shares WHERE chat=? AND owner=?")
-    .get(chatId, owner) as { id: string; title: string } | undefined;
+  const row = db
+    .prepare("SELECT id,title,anonymous FROM shares WHERE chat=? AND owner=?")
+    .get(chatId, owner) as
+    | { id: string; title: string; anonymous: number }
+    | undefined;
+  return row
+    ? { id: row.id, title: row.title, anonymous: row.anonymous !== 0 }
+    : undefined;
 }
-export function upsertShare(c: Chat, owner: string, title: string): ShareSummary {
+export function upsertShare(
+  c: Chat,
+  owner: string,
+  title: string,
+  options: { anonymous?: boolean; authorName?: string } = {}
+): ShareSummary {
   const existing = shareForChat(c.id, owner);
   const id = existing?.id || randomUUID();
   const created = Date.now();
+  const anonymous = options.anonymous !== false || !options.authorName;
+  const messages = snapshotMessages(c);
   const body: SharedChat = {
     id,
     title,
@@ -521,12 +570,28 @@ export function upsertShare(c: Chat, owner: string, title: string): ShareSummary
     mode: c.mode,
     plugins: c.plugins,
     created,
-    messages: snapshotMessages(c),
+    messages,
+    ...(anonymous ? {} : { author: options.authorName }),
+    // August 2023 share disclaimers.
+    hasCustomInstructions: !!(
+      c.customInstructions?.enabled &&
+      (c.customInstructions.about.trim() || c.customInstructions.response.trim())
+    ),
+    hasCodeOutputs: messages.some(
+      (m) =>
+        !!m.artifacts?.length || !!m.work?.some((w) => w.kind === "python")
+    ),
   };
   db.prepare(
-    "INSERT INTO shares(id,owner,chat,title,body,created) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,created=excluded.created"
-  ).run(id, owner, c.id, title, JSON.stringify(body), created);
-  return { id, chatId: c.id, title, created };
+    "INSERT INTO shares(id,owner,chat,title,body,created,anonymous) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,created=excluded.created,anonymous=excluded.anonymous"
+  ).run(id, owner, c.id, title, JSON.stringify(body), created, anonymous ? 1 : 0);
+  return { id, chatId: c.id, title, created, anonymous };
+}
+/** "Report content" on a shared page; kept for the server operator. */
+export function reportShare(shareId: string, reasons: string[], text: string) {
+  db.prepare(
+    "INSERT INTO share_reports(id,share,reasons,text,created) VALUES(?,?,?,?,?)"
+  ).run(randomUUID(), shareId, JSON.stringify(reasons), text, Date.now());
 }
 export function getShare(id: string): SharedChat | undefined {
   const row = db.prepare("SELECT body FROM shares WHERE id=?").get(id) as
@@ -546,6 +611,9 @@ export function listShares(owner: string): ShareSummary[] {
 export function deleteShare(id: string, owner: string) {
   return db.prepare("DELETE FROM shares WHERE id=? AND owner=?").run(id, owner)
     .changes;
+}
+export function deleteAllShares(owner: string) {
+  return db.prepare("DELETE FROM shares WHERE owner=?").run(owner).changes;
 }
 export function deleteSharesForChat(chatId: string, owner: string) {
   db.prepare("DELETE FROM shares WHERE chat=? AND owner=?").run(chatId, owner);
@@ -569,4 +637,31 @@ export function recordUsage(owner: string, model: string, at = Date.now()) {
 }
 export function pruneUsage(before: number) {
   db.prepare("DELETE FROM model_usage WHERE at<?").run(before);
+}
+/**
+ * Optional "Delete account": removes the user and everything owned through
+ * the user's owner anchor. Chats and files must already be deleted with
+ * their containers and local files (see DELETE /api/account).
+ */
+export function deleteUserAccount(userId: string) {
+  const owner = userOwnerId(userId);
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM shares WHERE owner=?").run(owner);
+    db.prepare("DELETE FROM model_usage WHERE owner=?").run(owner);
+    db.prepare("DELETE FROM files WHERE owner=?").run(owner);
+    db.prepare("DELETE FROM chats WHERE owner=?").run(owner);
+    db.prepare("UPDATE sessions SET user_id=NULL WHERE user_id=? AND id<>?").run(
+      userId,
+      owner
+    );
+    // Cascades custom instructions and plugin keys.
+    db.prepare("DELETE FROM sessions WHERE id=?").run(owner);
+    // Cascades invoices.
+    db.prepare("DELETE FROM users WHERE id=?").run(userId);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
 }

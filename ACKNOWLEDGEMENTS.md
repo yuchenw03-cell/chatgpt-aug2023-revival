@@ -35,9 +35,20 @@
 | [KaTeX](https://github.com/KaTeX/KaTeX) | MIT | 数学公式 |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | BSD-3-Clause | 代码高亮 |
 | [Lucide](https://github.com/lucide-icons/lucide)（lucide-react） | ISC | 界面图标 |
+| [Mermaid](https://github.com/mermaid-js/mermaid) | MIT | Diagrams 插件在浏览器内本地绘制流程图、时序图等 |
+| [node-qrcode](https://github.com/soldair/node-qrcode)（qrcode） | MIT | QR Code 插件在服务器本地生成二维码 |
 | [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped)（@types/*） | MIT | 类型定义 |
 
 完整的传递依赖及其许可证以 `package-lock.json` 锁定的版本为准，安装后可在 `node_modules/<包名>/` 中查看各自的 LICENSE。
+
+### 插件调用的公开数据服务
+
+插件运行时直接请求以下公开服务，不随项目分发任何数据；使用时请遵守各自的条款与限流：
+
+- [OpenStreetMap](https://www.openstreetmap.org/copyright) 数据（© OpenStreetMap contributors，ODbL），经 [Photon](https://photon.komoot.io)（komoot）、[Nominatim](https://nominatim.org) 与 [FOSSGIS OSRM](https://routing.openstreetmap.de) 提供地点、周边与路线（Maps & Routes）。
+- [Yahoo Finance](https://finance.yahoo.com) 的非官方公开接口（Market Quotes），数据可能延迟，不构成投资建议。
+- [Open-Meteo](https://open-meteo.com)（CC BY 4.0，Weather Now）、[Frankfurter](https://frankfurter.dev)／欧洲央行汇率（Currency & Finance）、[arXiv API](https://info.arxiv.org/help/api/index.html)（arXiv Papers）、[Wikipedia / MediaWiki API](https://www.mediawiki.org/wiki/API:Main_page)（CC BY-SA，Wikipedia）、DeepSeek Search & Fetch API（Internet Research，需自备密钥）。
+- Image Generator 使用部署者在 `.env` 中配置的生图模型（`MODEL_IMAGE`），费用与条款以该服务商为准。
 
 ## 4. Python 沙箱镜像（`sandbox/Dockerfile`）
 

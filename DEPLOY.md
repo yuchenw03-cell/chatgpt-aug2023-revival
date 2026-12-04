@@ -56,13 +56,24 @@ cd chatgpt-aug2023-revival
 | `RESPONSES_STATE_MODE` | `stateful`（官方）/ `stateless`（多数网关） | |
 | `MAX_SANDBOXES` | `4` | 同时运行的 Python 沙箱上限；满了会回收最久未用的空闲沙箱 |
 | `SANDBOX_IDLE_MINUTES` | `20` | 沙箱空闲多久后回收 |
-| `EXECUTION_TIMEOUT_MS` | `120000` | 单次回答（含 Python）的上限，最大 300000 |
-| `MAX_TOOL_ROUNDS` / `MAX_TOOL_CALLS` | `5` / `8` | 每条回答最多的工具轮数和调用次数 |
+| `MODEL_IMAGE` | `wan2.7-image` | Image Generator 插件的生图模型，走同一个 `OPENAI_BASE_URL` / `OPENAI_API_KEY` 的 `/images/generations`；留空则 Image Generator 不可用。Diagrams 插件不用它（浏览器内 Mermaid 本地绘制，零成本） |
+| `IMAGE_SIZE` | `1024x1024` | 默认（方形）生图尺寸；横版/竖版请求 `1280x720` / `720x1280`，网关返回 400 时自动退回此尺寸 |
+| `EXECUTION_TIMEOUT_MS` | `120000` | 单次 Python 执行和连接模型的上限，最大 300000 |
+| `REPLY_IDLE_TIMEOUT_MS` | `300000` | 模型连续这么久没有任何输出才停止整条回复；Python / 插件运行期间不计时（它们有自己的上限） |
+| `REPLY_TIMEOUT_MS` | `1800000` | 整条回复的绝对上限（30 分钟） |
+| `MAX_TOOL_ROUNDS` / `MAX_TOOL_CALLS` | `5` / `8` | 插件模式和固定模式下，每条回答最多的工具轮数和调用次数 |
+| `TOOL_BUDGET_MODE` | `adaptive` | `adaptive`：本地 Docker 代码解释器按任务复杂度自动分配预算（T0–T4，2–12 轮）；`fixed`：始终用 `MAX_TOOL_*` |
+| `ADAPTIVE_MAX_ROUNDS` / `ADAPTIVE_MAX_CALLS` | `12` / `24` | 自适应模式的总上限（含出错后的修复额度） |
+| `TOOL_OUTPUT_MODEL_TOKENS` | `6400` | Python 输出回传给模型时约保留的 token 数（保留开头和结尾）；“显示过程”仍显示完整输出 |
+| `SANDBOX_MEMORY_MB` / `SANDBOX_DATA_MB` / `SANDBOX_CPUS` | `1024` / `256` / `1` | 每个沙盒容器的内存、`/mnt/data` 大小和 CPU；tmpfs 计入内存 |
 | `MAX_UPLOAD_MB` / `MAX_SESSION_MB` | `20` / `100` | 单个文件 / 每个浏览器会话的上传总量 |
 | `FILE_TTL_HOURS` / `SESSION_TTL_HOURS` | `24` / `720` | 文件和浏览器会话的保留时长（会话 30 天，对应 2023-08-03 “保持登录更久”） |
 | `SUGGESTED_REPLIES` | `on` | 回复后的建议追问；`off` 可关闭（每条回复会多一次 GPT-3.5 映射模型调用） |
+| `PROMPT_CACHE_KEY` | `on` | 每个对话发送 `prompt_cache_key`，提高提示缓存命中；网关不认时自动去掉并在日志提示 |
+| `PROMPT_CACHE_RETENTION` | 空 | 设为 `24h` 可在支持的模型上延长缓存时间；不支持的网关会自动回退 |
 | `EPHEMERAL_RETENTION_DAYS` | `30` | 关闭 Chat history 后新建会话的保留天数 |
-| `GPT4_CAP` | 空（关闭） | 可选：模拟 2023 年 GPT-4 限额，如 `50/3h`；超出后提示 “usage cap” 并可一键切到 GPT-3.5 |
+| `EPHEMERAL_IDLE_HOURS` | `6` | 关闭 Chat history 的会话闲置多少小时后不能继续（2023 年为 6 小时） |
+| `GPT4_CAP` | 空（关闭） | 可选：模拟 2023 年 GPT-4 限额，如 `50/3h`；超出后提示 “usage cap” 并可一键切到 GPT-3.5。用户在 Optional features 打开 “Unlimited GPT-4 messages” 后不受此限 |
 | `DATA_DIR` | `./data` | 数据库与文件的存放目录 |
 
 设置文件权限：
@@ -331,7 +342,7 @@ npm test
 - 如果新版本修改了 `sandbox/` 目录，需要重建沙箱镜像，并清掉旧容器（它们在下一条消息时会自动用新镜像重建）：
 
 ```bash
-docker --context colima-july2023-revival build -t july2023-python:1 sandbox
+docker --context colima-july2023-revival build -t july2023-python:2 sandbox
 docker --context colima-july2023-revival rm -f $(docker --context colima-july2023-revival ps -aq --filter label=revival.sandbox=v1)
 ```
 
@@ -385,8 +396,8 @@ rm -rf ~/apps/chatgpt-aug2023-revival           # 删除程序和数据（请先
 | `Docker operation failed: … No such image` / `Python kernel did not start` | 沙箱镜像不存在或损坏 | 重新执行 `./scripts/setup-sandbox.sh` 或第 6 节的 build 命令 |
 | `All N Python sessions are busy right now` | 所有沙箱都在最近 2.5 分钟内用过 | 稍后重试，或调大 `MAX_SANDBOXES`（注意 VM 内存） |
 | 回答里出现 “Code interpreter session expired” | 沙箱空闲过期或被回收 | 正常现象：已自动开启新会话并恢复上传文件，旧变量需要重新计算 |
-| `Execution timeout…` | 单次回答超过 `EXECUTION_TIMEOUT_MS` | 拆分任务，或调大（最大 300000） |
-| “Tool call budget reached…” 黄色提示 | 本条回答工具次数用完，模型已转为直接总结 | 正常保护；需要时调大 `MAX_TOOL_ROUNDS` / `MAX_TOOL_CALLS` |
+| `The request took too long…` | 模型连续 `REPLY_IDLE_TIMEOUT_MS` 没有输出，或总时长超过 `REPLY_TIMEOUT_MS`（详情里写明是哪一种） | 拆分任务，或调大这两个值 |
+| “Tool call budget reached…” 黄色提示 | 本条回答工具次数用完，模型已转为直接总结 | 正常保护。本地 Docker 代码解释器的预算按任务复杂度自动分配（同一错误连续出现两次或超时也会提前停止）；插件和固定模式需要时调大 `MAX_TOOL_ROUNDS` / `MAX_TOOL_CALLS` |
 | `File is too large` / `Session file quota exceeded` | 超过上传限制 | 调整 `MAX_UPLOAD_MB`（≤100）/ `MAX_SESSION_MB`，或删除旧会话 |
 | `Unsupported file type` | 只允许 csv、tsv、txt、json、pdf、xlsx、xls、docx、pptx、zip、png、jpg、webp、gif、py、md | 转换格式后再上传 |
 | launchd 日志出现 `Operation not permitted` | macOS 隐私保护拒绝访问 Documents / Desktop / Downloads | 把项目移到 `~/apps`，或给 node 授予“完全磁盘访问权限” |

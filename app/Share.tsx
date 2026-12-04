@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, Copy, Check, Link2, Pencil } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { AlertCircle, CheckCircle2, Copy, Check, Link2, Pencil, MoreHorizontal, User, Info } from "lucide-react";
 import { api, bootstrap } from "./api";
 import { Modal, MessageRow, CodeInterpreterIcon } from "./components";
 import type { Chat, SharedChat } from "../shared/types.ts";
+import { formatDate } from "./i18n";
+import { tx } from "./i18n";
 
 /* ------------------------------------------------------------------ Toasts */
 
@@ -39,24 +41,104 @@ export function ToastViewport({ toasts }: { toasts: Toast[] }) {
 
 const modelLabel = (c: Pick<Chat, "model" | "mode">) =>
   c.model === "gpt35"
-    ? "Default (GPT-3.5)"
+    ? tx("Default (GPT-3.5)")
     : c.mode === "code"
-    ? "Code Interpreter"
+    ? tx("Code Interpreter")
     : c.mode === "plugins"
-    ? "Plugins"
-    : "Default (GPT-4)";
+    ? tx("Plugins")
+    : tx("Default (GPT-4)");
+
+/** Title block shared by the share dialog and the shared page (August 2023:
+ * title, "author • date", then the Code Interpreter / Custom instructions
+ * disclaimers). */
+function ShareHeading({
+  title,
+  author,
+  date,
+  codeOutputs,
+  customInstructions,
+  large = false,
+}: {
+  title: ReactNode;
+  author?: string;
+  date?: number;
+  codeOutputs: boolean;
+  customInstructions: boolean;
+  large?: boolean;
+}) {
+  return (
+    <>
+      {large ? <h1>{title}</h1> : title}
+      {(author || date) && (
+        <p className="share-byline">
+          {author && <span>{author}</span>}
+          {author && date ? <span className="share-byline-sep">•</span> : null}
+          {date ? (
+            <span>
+              {formatDate(date, { month: "long", day: "numeric", year: "numeric" })}
+            </span>
+          ) : null}
+        </p>
+      )}
+      {codeOutputs && customInstructions ? (
+        <ShareCallout>
+          {tx("This conversation may reflect the link creator’s Custom Instructions, which aren’t shared and can meaningfully change how the model responds. The chat contains files or images produced by Code Interpreter which are not yet visible in Shared Chats.")}
+        </ShareCallout>
+      ) : (
+        <>
+          {codeOutputs && (
+            <ShareCallout>
+              {tx("This chat contains files or images produced by Code Interpreter which are not yet visible in Shared Chats.")}
+            </ShareCallout>
+          )}
+          {customInstructions && (
+            <ShareCallout>
+              {tx("This conversation may reflect the link creator’s Custom Instructions, which aren’t shared and can meaningfully change how the model responds.")}
+            </ShareCallout>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function ShareCallout({ children }: { children: ReactNode }) {
+  return (
+    <div className="share-callout">
+      <Info size={16} />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+const hasCodeOutputs = (c?: Chat) =>
+  !!c?.messages.some(
+    (m) => !!m.artifacts?.length || !!m.work?.some((w) => w.kind === "python")
+  );
+const hasCustomInstructions = (c?: Chat) =>
+  !!(
+    c?.customInstructions?.enabled &&
+    (c.customInstructions.about.trim() || c.customInstructions.response.trim())
+  );
 
 export function ShareModal({
   chatId,
+  userName,
   onClose,
   onCopied,
 }: {
   chatId: string;
+  userName?: string;
   onClose: () => void;
   onCopied: () => void;
 }) {
   const [chat, setChat] = useState<Chat>();
   const [existing, setExisting] = useState<string | null>(null);
+  // What the existing link was created with ("Update and Copy Link" only
+  // appears once the title or the name choice differs).
+  const [saved, setSaved] = useState<{ title: string; anonymous: boolean } | null>(null);
+  const [anonymous, setAnonymous] = useState(true);
+  const [nameMenu, setNameMenu] = useState(false);
   const [title, setTitle] = useState("");
   const [editing, setEditing] = useState(false);
   const [phase, setPhase] = useState<"idle" | "copying" | "copied">("idle");
@@ -70,15 +152,19 @@ export function ShareModal({
     let alive = true;
     Promise.all([
       api<Chat>("/chats/" + chatId),
-      api<{ share: { id: string; title: string } | null }>(
-        "/chats/" + chatId + "/share"
-      ),
+      api<{
+        share: { id: string; title: string; anonymous: boolean } | null;
+      }>("/chats/" + chatId + "/share"),
     ])
       .then(([c, s]) => {
         if (!alive) return;
         setChat(c);
         setTitle(s.share?.title || c.title);
         setExisting(s.share?.id || null);
+        if (s.share) {
+          setSaved({ title: s.share.title, anonymous: s.share.anonymous });
+          setAnonymous(s.share.anonymous);
+        }
       })
       .catch((e) => setInlineError((e as Error).message));
     return () => {
@@ -92,7 +178,7 @@ export function ShareModal({
     try {
       const share = await api<{ id: string }>("/chats/" + chatId + "/share", {
         method: "POST",
-        body: JSON.stringify({ title: title.trim() || chat?.title }),
+        body: JSON.stringify({ title: title.trim() || chat?.title, anonymous }),
       });
       setExisting(share.id);
       const url = `${location.origin}/share/${share.id}`;
@@ -117,35 +203,43 @@ export function ShareModal({
 
   const preview = (chat?.messages || []).slice(0, 4);
   return (
-    <Modal title="Share Link to Chat" onClose={onClose}>
+    <Modal title={tx("Share Link to Chat")} onClose={onClose}>
       <div className="confirm-body">
         <p className="muted">
-          Messages you send after creating your link won't be shared. Anyone
-          with the URL will be able to view the shared chat.
+          {tx("Messages you send after creating your link won't be shared. Anyone with the URL will be able to view the shared chat.")}
         </p>
         {existing && (
           <p className="muted">
-            You have shared this chat{" "}
+            {tx("You have shared this chat")}{" "}
             <a href={"/share/" + existing} target="_blank" rel="noreferrer">
-              before
+              {tx("before")}
             </a>
-            . Copying the link again updates the shared snapshot.
+            {tx(". Copying the link again updates the shared snapshot.")}
+          </p>
+        )}
+        {(hasCodeOutputs(chat) || hasCustomInstructions(chat)) && (
+          <p className="muted share-notes">
+            {hasCodeOutputs(chat) && hasCustomInstructions(chat)
+              ? tx("Recipients won’t be able to view images, download files, or custom profiles.")
+              : hasCodeOutputs(chat)
+                ? tx("Recipients won’t be able to view Code Interpreter images or download files.")
+                : tx("Your Custom Instructions won’t be shared with viewers.")}
           </p>
         )}
         <div className="share-preview" aria-hidden="true">
           {preview.map((m) => (
             <div key={m.id} className={"share-preview-row " + m.role}>
-              <strong>{m.role === "user" ? "U" : "AI"}</strong>
+              <strong>{m.role === "user" ? "U" : tx("AI")}</strong>
               <span>{m.text.slice(0, 220) || "…"}</span>
             </div>
           ))}
         </div>
         <div className="share-title-row">
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="share-title-main">
             {editing ? (
               <input
                 autoFocus
-                aria-label="Shared chat title"
+                aria-label={tx("Shared chat title")}
                 value={title}
                 maxLength={100}
                 onChange={(e) => setTitle(e.target.value)}
@@ -155,29 +249,58 @@ export function ShareModal({
                 onBlur={() => setEditing(false)}
               />
             ) : (
-              <strong>{title || "Untitled"}</strong>
+              <strong>{title || tx("Untitled")}</strong>
             )}
             <small>
-              {chat ? new Date(chat.updated).toLocaleDateString() : ""}
+              {!anonymous && userName ? userName + " · " : ""}
+              {formatDate(Date.now(), { month: "long", day: "numeric", year: "numeric" })}
             </small>
           </div>
           <button
             type="button"
             className="icon-button"
-            aria-label="Edit title"
+            aria-label={tx("Edit title")}
             onClick={() => setEditing(true)}
           >
             <Pencil size={15} />
           </button>
+          {userName && (
+            <div className="share-name-menu">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={tx("More")}
+                aria-expanded={nameMenu}
+                onClick={() => setNameMenu((v) => !v)}
+              >
+                <MoreHorizontal size={16} />
+              </button>
+              {nameMenu && (
+                <div className="share-name-pop" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAnonymous((v) => !v);
+                      setNameMenu(false);
+                    }}
+                  >
+                    <User size={15} />
+                    {anonymous ? tx("Share your name") : tx("Share anonymously")}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
         {manualLink && (
           <div className="share-manual">
             <span className="muted">
-              Link created. Copy it manually (clipboard access was blocked):
+              {tx("Link created. Copy it manually (clipboard access was blocked):")}
             </span>
             <input
               readOnly
-              aria-label="Shared link URL"
+              aria-label={tx("Shared link URL")}
               value={manualLink}
               onFocus={(e) => e.currentTarget.select()}
               autoFocus
@@ -204,12 +327,15 @@ export function ShareModal({
               <Link2 size={15} />
             )}
             {phase === "copied"
-              ? "Copied!"
+              ? tx("Copied!")
               : phase === "copying"
-              ? "Copying..."
-              : existing
-              ? "Update and Copy Link"
-              : "Copy Link"}
+              ? tx("Copying...")
+              : existing &&
+                  saved &&
+                  ((title.trim() || chat?.title) !== saved.title ||
+                    anonymous !== saved.anonymous)
+              ? tx("Update and Copy Link")
+              : tx("Copy Link")}
           </button>
         </div>
       </div>
@@ -223,6 +349,7 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
   const [data, setData] = useState<SharedChat>();
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   useEffect(() => {
     document.documentElement.dataset.theme =
       localStorage.getItem("revival-theme") === "light" ? "light" : "dark";
@@ -240,7 +367,7 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
     return (
       <div className="shared-page">
         <div className="shared-title">
-          <h1>Shared link not found</h1>
+          <h1>{tx("Shared link not found")}</h1>
           <p>{error}</p>
         </div>
       </div>
@@ -249,16 +376,22 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
   return (
     <div className="shared-page">
       <div className="conversation-label is-shared">
-        <span>Shared Chat</span>
+        <span>{tx("Shared Chat")}</span>
         <span className="header-sep">•</span>
         {data.model === "gpt4" && data.mode === "code" && (
           <CodeInterpreterIcon size={15} className="purple" />
         )}
-        <span>Model: {modelLabel(data)}</span>
+        <span>{tx("Model:")}{" "}{modelLabel(data)}</span>
       </div>
       <div className="shared-title">
-        <h1>{data.title}</h1>
-        <p>{new Date(data.created).toLocaleDateString(undefined, { dateStyle: "long" })}</p>
+        <ShareHeading
+          large
+          title={data.title}
+          author={data.author}
+          date={data.created}
+          codeOutputs={!!data.hasCodeOutputs}
+          customInstructions={!!data.hasCustomInstructions}
+        />
       </div>
       {data.messages.map((m) => (
         <MessageRow
@@ -273,7 +406,7 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
       ))}
       <div className="shared-footer">
         <a className="primary" href="/" style={{ display: "inline-flex" }}>
-          Continue this conversation
+          {tx("Continue this conversation")}
         </a>
         <p>
           <button
@@ -287,10 +420,110 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
             }
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? "Copied!" : "Copy link"}
+            {copied ? tx("Copied!") : tx("Copy link")}
           </button>
         </p>
+        <nav className="shared-links" aria-label={tx("Shared chat links")}>
+          <button type="button" className="inline-link" onClick={() => setReportOpen(true)}>
+            {tx("Report content")}
+          </button>
+          <span>|</span>
+          <a href="/?info=terms">{tx("Terms of use")}</a>
+          <span>|</span>
+          <a href="/?info=privacy">{tx("Privacy policy")}</a>
+        </nav>
       </div>
+      {reportOpen && (
+        <ReportModal shareId={shareId} onClose={() => setReportOpen(false)} />
+      )}
     </div>
+  );
+}
+
+/** August 2023 "Report This Content"; stored on this server for its operator. */
+function ReportModal({ shareId, onClose }: { shareId: string; onClose: () => void }) {
+  const [reasons, setReasons] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  if (done)
+    return (
+      <Modal title={tx("Thank you for your report!")} onClose={onClose}>
+        <div className="confirm-body">
+          <p>{tx("Thank you for your report.")}</p>
+          <p className="muted">{tx("Reports are kept on this server for its operator.")}</p>
+          <div className="edit-actions" style={{ justifyContent: "flex-end" }}>
+            <button type="button" className="primary" onClick={onClose}>
+              {tx("Close")}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
+  return (
+    <Modal title={tx("Report This Content")} onClose={onClose}>
+      <form
+        className="feedback-body"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSending(true);
+          setError("");
+          api("/share/" + shareId + "/report", {
+            method: "POST",
+            body: JSON.stringify({ reasons, text }),
+          })
+            .then(() => setDone(true))
+            .catch((err) => setError((err as Error).message))
+            .finally(() => setSending(false));
+        }}
+      >
+        <textarea
+          autoFocus
+          aria-label={tx("Report details")}
+          maxLength={2000}
+          value={text}
+          placeholder={tx("What is wrong with the response? What about this response is harmful? Please be as specific as possible, and add any details that are not present in the checkboxes below.")}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <div className="feedback-reasons">
+          {(
+            [
+              ["harmful", "This content is harmful or offensive"],
+              ["sexual", "This content contains sexual abuse"],
+              ["copyright", "This content violates copyright law"],
+              ["other", "I don't like this for some other reason (please describe)"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key}>
+              <input
+                type="checkbox"
+                checked={reasons.includes(key)}
+                onChange={(e) =>
+                  setReasons((r) =>
+                    e.target.checked ? [...r, key] : r.filter((x) => x !== key)
+                  )
+                }
+              />
+              {tx(label)}
+            </label>
+          ))}
+        </div>
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+        <div className="feedback-actions">
+          <button
+            type="submit"
+            className="primary"
+            disabled={sending || (!reasons.length && !text.trim())}
+          >
+            {tx("Submit report")}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

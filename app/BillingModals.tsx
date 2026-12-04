@@ -12,6 +12,7 @@ import { api } from "./api";
 import { Modal } from "./components";
 import { RevivalEmblem } from "./AuthPages";
 import type { Invoice, UserAccount } from "../shared/types.ts";
+import { tx } from "./i18n";
 
 function formatCardNumber(raw: string): string {
   const digits = raw.replace(/\D/g, "").slice(0, 16);
@@ -58,13 +59,13 @@ export function PlanModal({
   }
 
   return (
-    <Modal title="Your plan" onClose={onClose} wide>
+    <Modal title={tx("Your plan")} onClose={onClose} wide>
       <div className="plan-modal-body">
         <div className="plan-columns">
           <section className="plan-col">
             <div className="plan-col-head">
-              <h3>Free plan</h3>
-              <span className="plan-price">USD $0/mo</span>
+              <h3>{tx("Free plan")}</h3>
+              <span className="plan-price">{tx("USD $0/mo")}</span>
             </div>
             {isPlus ? (
               <button
@@ -73,7 +74,7 @@ export function PlanModal({
                 disabled={busy}
                 onClick={() => void handleDowngrade()}
               >
-                {busy ? "Updating..." : "Downgrade to Free"}
+                {busy ? tx("Updating...") : tx("Downgrade to Free")}
               </button>
             ) : (
               <button
@@ -81,21 +82,21 @@ export function PlanModal({
                 className="plan-cta current"
                 disabled
               >
-                Your current plan
+                {tx("Your current plan")}
               </button>
             )}
             <ul className="plan-features">
               <li>
                 <Check size={16} />
-                <span>Available when demand is low</span>
+                <span>{tx("Available when demand is low")}</span>
               </li>
               <li>
                 <Check size={16} />
-                <span>Standard response speed</span>
+                <span>{tx("Standard response speed")}</span>
               </li>
               <li>
                 <Check size={16} />
-                <span>Regular model updates (GPT-3.5)</span>
+                <span>{tx("Regular model updates (GPT-3.5)")}</span>
               </li>
             </ul>
           </section>
@@ -103,10 +104,10 @@ export function PlanModal({
           <section className="plan-col plan-col-plus">
             <div className="plan-col-head">
               <h3>
-                ChatGPT Plus{" "}
-                {isPlus && <span className="plan-active-pill">Active</span>}
+                {tx("ChatGPT Plus")}{" "}
+                {isPlus && <span className="plan-active-pill">{tx("Active")}</span>}
               </h3>
-              <span className="plan-price">USD $20/mo</span>
+              <span className="plan-price">{tx("USD $20/mo")}</span>
             </div>
             {isPlus ? (
               <button
@@ -114,7 +115,7 @@ export function PlanModal({
                 className="plan-cta current"
                 disabled
               >
-                Your current plan
+                {tx("Your current plan")}
               </button>
             ) : (
               <button
@@ -122,31 +123,29 @@ export function PlanModal({
                 className="primary plan-cta"
                 onClick={onStartCheckout}
               >
-                Upgrade plan
+                {tx("Upgrade plan")}
               </button>
             )}
             <ul className="plan-features plus-checks">
               <li>
                 <Check size={16} />
-                <span>Available even when demand is high</span>
+                <span>{tx("Available even when demand is high")}</span>
               </li>
               <li>
                 <Check size={16} />
-                <span>Faster response speed</span>
+                <span>{tx("Faster response speed")}</span>
               </li>
               <li>
                 <Check size={16} />
                 <span>
-                  Priority access to new features: GPT-4, Code Interpreter &amp;
-                  Plugins
+                  {tx("Priority access to new features: GPT-4, Code Interpreter & Plugins")}
                 </span>
               </li>
             </ul>
             {isPlus && user.plusRenewsAt && (
               <p className="plan-renew-note">
-                Simulated renewal on{" "}
-                {new Date(user.plusRenewsAt).toLocaleDateString()} · Cancel
-                anytime
+                {tx("Simulated renewal on")}{" "}
+                {new Date(user.plusRenewsAt).toLocaleDateString()}{" "}{tx("· Cancel anytime")}
               </p>
             )}
           </section>
@@ -162,7 +161,7 @@ export function PlanModal({
           <div className="plan-invoices">
             <h4>
               <Receipt size={15} />
-              Simulated Billing History
+              {tx("Simulated Billing History")}
             </h4>
             <div className="invoice-list">
               {invoices.map((inv) => (
@@ -183,8 +182,7 @@ export function PlanModal({
         )}
 
         <p className="plan-footnote">
-          Local historical simulation of the 2023 ChatGPT Plus subscription
-          flow. No real payment is processed.
+          {tx("Local historical simulation of the 2023 ChatGPT Plus subscription flow. No real payment is processed.")}
         </p>
       </div>
     </Modal>
@@ -224,11 +222,11 @@ export function SimulatedCheckoutView({
     setError("");
     const digits = cardNumber.replace(/\D/g, "");
     if (digits.length < 12) {
-      setError("Please enter a valid 16-digit test card number (e.g. 4242 4242 4242 4242).");
+      setError(tx("Please enter a valid 16-digit test card number (e.g. 4242 4242 4242 4242)."));
       return;
     }
     if (!agreed) {
-      setError("Please confirm the simulated subscription terms.");
+      setError(tx("Please confirm the simulated subscription terms."));
       return;
     }
     setProcessing(true);
@@ -261,30 +259,28 @@ export function SimulatedCheckoutView({
           <div className="checkout-success-icon">
             <CheckCircle2 size={46} />
           </div>
-          <span className="checkout-sim-badge">LOCAL SIMULATION COMPLETE</span>
-          <h1>Welcome to ChatGPT Plus!</h1>
+          <span className="checkout-sim-badge">{tx("LOCAL SIMULATION COMPLETE")}</span>
+          <h1>{tx("Welcome to ChatGPT Plus!")}</h1>
           <p>
-            Your local Revival account <strong>{receipt.user.email}</strong> now
-            has Plus access unlocked: GPT-4, Code Interpreter, and all 10
-            Summer 2023 Plugins.
+            {tx("Your local Revival account")}{" "}<strong>{receipt.user.email}</strong>{" "}{tx("now has Plus access unlocked: GPT-4, Code Interpreter, and all 10 Summer 2023 Plugins.")}
           </p>
           <div className="checkout-receipt-box">
             <div>
-              <span>Plan</span>
-              <strong>ChatGPT Plus</strong>
+              <span>{tx("Plan")}</span>
+              <strong>{tx("ChatGPT Plus")}</strong>
             </div>
             <div>
-              <span>Simulated amount</span>
-              <strong>$20.00 USD / month</strong>
+              <span>{tx("Simulated amount")}</span>
+              <strong>{tx("$20.00 USD / month")}</strong>
             </div>
             <div>
-              <span>Test card</span>
+              <span>{tx("Test card")}</span>
               <strong>
                 {receipt.invoice.cardBrand} •••• {receipt.invoice.cardLast4}
               </strong>
             </div>
             <div>
-              <span>Receipt ID</span>
+              <span>{tx("Receipt ID")}</span>
               <strong>{receipt.invoice.id}</strong>
             </div>
           </div>
@@ -294,7 +290,7 @@ export function SimulatedCheckoutView({
             onClick={() => onUpgraded(receipt)}
           >
             <Sparkles size={16} />
-            Start using ChatGPT Plus
+            {tx("Start using ChatGPT Plus")}
           </button>
         </div>
       </div>
@@ -315,41 +311,41 @@ export function SimulatedCheckoutView({
             <span className="checkout-brand-dot">
               <RevivalEmblem size={18} />
             </span>
-            <span>ChatGPT</span>
-            <span className="checkout-sim-badge">SIMULATED TEST MODE</span>
+            <span>{tx("ChatGPT")}</span>
+            <span className="checkout-sim-badge">{tx("SIMULATED TEST MODE")}</span>
           </button>
 
           <div className="checkout-summary">
-            <div className="checkout-sub-title">Subscribe to ChatGPT Plus</div>
+            <div className="checkout-sub-title">{tx("Subscribe to ChatGPT Plus")}</div>
             <div className="checkout-big-price">
               <strong>$20.00</strong>
               <span>
-                per
+                {tx("per")}
                 <br />
-                month
+                {tx("month")}
               </span>
             </div>
 
             <div className="checkout-line-items">
               <div className="checkout-line">
                 <div>
-                  <strong>ChatGPT Plus Subscription</strong>
-                  <small>Billed monthly · Local revival simulation</small>
+                  <strong>{tx("ChatGPT Plus Subscription")}</strong>
+                  <small>{tx("Billed monthly · Local revival simulation")}</small>
                 </div>
                 <span>$20.00</span>
               </div>
               <div className="checkout-divider" />
               <div className="checkout-line muted-line">
-                <span>Subtotal</span>
+                <span>{tx("Subtotal")}</span>
                 <span>$20.00</span>
               </div>
               <div className="checkout-line muted-line">
-                <span>Tax</span>
+                <span>{tx("Tax")}</span>
                 <span>$0.00</span>
               </div>
               <div className="checkout-divider" />
               <div className="checkout-line total-line">
-                <strong>Total due today</strong>
+                <strong>{tx("Total due today")}</strong>
                 <strong>$20.00</strong>
               </div>
             </div>
@@ -357,11 +353,9 @@ export function SimulatedCheckoutView({
             <div className="checkout-safe-box">
               <ShieldCheck size={18} />
               <div>
-                <strong>Simulated Checkout · No Real Charge</strong>
+                <strong>{tx("Simulated Checkout · No Real Charge")}</strong>
                 <p>
-                  Use the pre-filled synthetic test card (4242…). Only the last
-                  4 digits are recorded locally for receipt display. Never enter
-                  real credit card details.
+                  {tx("Use the pre-filled synthetic test card (4242…). Only the last 4 digits are recorded locally for receipt display. Never enter real credit card details.")}
                 </p>
               </div>
             </div>
@@ -370,19 +364,19 @@ export function SimulatedCheckoutView({
 
         <div className="checkout-right">
           <form onSubmit={(e) => void handleSubscribe(e)}>
-            <h2>Pay with card</h2>
+            <h2>{tx("Pay with card")}</h2>
 
             <div className="checkout-field">
-              <label>Email</label>
+              <label>{tx("Email")}</label>
               <input type="email" value={user.email} readOnly />
             </div>
 
             <div className="checkout-field">
-              <label>Card information (synthetic test card)</label>
+              <label>{tx("Card information (synthetic test card)")}</label>
               <div className="checkout-card-group">
                 <div className="checkout-card-num-row">
                   <input
-                    aria-label="Test card number"
+                    aria-label={tx("Test card number")}
                     value={cardNumber}
                     onChange={(e) =>
                       setCardNumber(formatCardNumber(e.target.value))
@@ -392,24 +386,24 @@ export function SimulatedCheckoutView({
                   />
                   <span className="checkout-card-brands">
                     <CreditCard size={16} />
-                    VISA · MC
+                    {tx("VISA · MC")}
                   </span>
                 </div>
                 <div className="checkout-card-split">
                   <input
-                    aria-label="Expiry date"
+                    aria-label={tx("Expiry date")}
                     value={expiry}
                     onChange={(e) => setExpiry(e.target.value.slice(0, 7))}
-                    placeholder="MM / YY"
+                    placeholder={tx("MM / YY")}
                     required
                   />
                   <input
-                    aria-label="CVC"
+                    aria-label={tx("CVC")}
                     value={cvc}
                     onChange={(e) =>
                       setCvc(e.target.value.replace(/\D/g, "").slice(0, 4))
                     }
-                    placeholder="CVC"
+                    placeholder={tx("CVC")}
                     required
                   />
                 </div>
@@ -417,7 +411,7 @@ export function SimulatedCheckoutView({
             </div>
 
             <div className="checkout-field">
-              <label>Name on card</label>
+              <label>{tx("Name on card")}</label>
               <input
                 value={holderName}
                 onChange={(e) => setHolderName(e.target.value)}
@@ -426,25 +420,25 @@ export function SimulatedCheckoutView({
             </div>
 
             <div className="checkout-field">
-              <label>Billing address</label>
+              <label>{tx("Billing address")}</label>
               <div className="checkout-card-group">
                 <select
-                  aria-label="Country or region"
+                  aria-label={tx("Country or region")}
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
                 >
-                  <option value="United States">United States</option>
-                  <option value="China">China</option>
-                  <option value="Japan">Japan</option>
-                  <option value="United Kingdom">United Kingdom</option>
-                  <option value="Canada">Canada</option>
-                  <option value="Singapore">Singapore</option>
+                  <option value="United States">{tx("United States")}</option>
+                  <option value="China">{tx("China")}</option>
+                  <option value="Japan">{tx("Japan")}</option>
+                  <option value="United Kingdom">{tx("United Kingdom")}</option>
+                  <option value="Canada">{tx("Canada")}</option>
+                  <option value="Singapore">{tx("Singapore")}</option>
                 </select>
                 <input
-                  aria-label="Address line"
+                  aria-label={tx("Address line")}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Address"
+                  placeholder={tx("Address")}
                 />
               </div>
             </div>
@@ -456,8 +450,7 @@ export function SimulatedCheckoutView({
                 onChange={(e) => setAgreed(e.target.checked)}
               />
               <span>
-                You’ll be charged $20.00 monthly (local Revival simulation only
-                — no real billing, downgrade anytime).
+                {tx("You’ll be charged $20.00 monthly (local Revival simulation only — no real billing, downgrade anytime).")}
               </span>
             </label>
 
@@ -472,7 +465,7 @@ export function SimulatedCheckoutView({
               className="checkout-subscribe-btn"
               disabled={processing}
             >
-              {processing ? "Processing simulated payment..." : "Subscribe"}
+              {processing ? tx("Processing simulated payment...") : tx("Subscribe")}
             </button>
           </form>
         </div>

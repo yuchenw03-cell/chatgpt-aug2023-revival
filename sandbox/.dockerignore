@@ -2,3 +2,6 @@
 !Dockerfile
 !runner.py
 !client.py
+!requirements.txt
+!matplotlibrc
+!selfcheck.py

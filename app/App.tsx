@@ -32,6 +32,7 @@ import {
   Play,
   Upload,
   KeyRound,
+  Search,
   ChevronRight,
   Lock,
   User,
@@ -39,7 +40,22 @@ import {
   FilePlus,
   Link2,
   ExternalLink,
+  Menu,
+  FileText,
+  ChevronLeft,
+  Info,
+  MessageCircle,
+  ShieldAlert,
+  CircleAlert,
 } from "lucide-react";
+import {
+  OPTION_GROUPS,
+  ciName,
+  loadOptions,
+  saveOptions,
+  serverOptions,
+  type OptionalFeatures,
+} from "./options";
 import { api, bootstrap, stream, uploadWithProgress } from "./api";
 import {
   CodeInterpreterIcon,
@@ -54,6 +70,8 @@ import {
   type BranchInfo,
 } from "./components";
 import { AuthPages } from "./AuthPages";
+import { CustomInstructionsModal } from "./CustomInstructions";
+import { Markdown } from "./FormattedText";
 import { usePresence, useTypewriter } from "./motion";
 import { ShareModal, ToastViewport, type Toast } from "./Share";
 import { PlanModal, SimulatedCheckoutView } from "./BillingModals";
@@ -73,6 +91,7 @@ import type {
   ShareSummary,
   UserAccount,
 } from "../shared/types.ts";
+import { tx, formatDate, useLang, getLangSetting, setLangSetting, LANGUAGE_NAMES, type LangSetting } from "./i18n";
 
 const labels: Record<Mode, string> = {
   default: "Default",
@@ -109,8 +128,8 @@ function groupChatsByTime(items: ChatSummary[]): ChatGroup[] {
       const d = new Date(t);
       const label =
         d.getFullYear() === now.getFullYear()
-          ? d.toLocaleString("en-US", { month: "long" })
-          : d.toLocaleString("en-US", { month: "long", year: "numeric" });
+          ? formatDate(d, { month: "long" })
+          : formatDate(d, { month: "long", year: "numeric" });
       push(label, item);
     }
   }
@@ -143,6 +162,33 @@ function getBranchInfo(chat: Chat, messageId: string): BranchInfo | undefined {
     prevId: index > 0 ? siblings[index - 1] : undefined,
     nextId: index < siblings.length - 1 ? siblings[index + 1] : undefined,
   };
+}
+
+/** August 2023: info icon beside the model name when the chat was started
+ * with Custom instructions; hovering shows what was applied. */
+function CustomInstructionsInfo({ ci }: { ci: CustomInstructions }) {
+  return (
+    <span className="ci-info" tabIndex={0} aria-label={tx("Custom instructions details")}>
+      <Info size={16} />
+      <span className="ci-info-pop" role="tooltip">
+        <span className="ci-info-note">
+          {tx("Custom instructions are on and can only be changed at the beginning of the chat.")}
+        </span>
+        {ci.about.trim() && (
+          <span className="ci-info-section">
+            <strong>{tx("What would you like ChatGPT to know about you to provide better responses?")}</strong>
+            <span>{ci.about.trim()}</span>
+          </span>
+        )}
+        {ci.response.trim() && (
+          <span className="ci-info-section">
+            <strong>{tx("How would you like ChatGPT to respond?")}</strong>
+            <span>{ci.response.trim()}</span>
+          </span>
+        )}
+      </span>
+    </span>
+  );
 }
 
 function lastCodeBlock(text: string): string | undefined {
@@ -194,6 +240,49 @@ export function App() {
     [checkoutOpen, setCheckoutOpen] = useState(false),
     [bootReady, setBootReady] = useState(false),
     [settingsTab, setSettingsTab] = useState("General");
+  // Settings → Optional features (per browser).
+  const [opts, setOpts] = useState<OptionalFeatures>(loadOptions);
+  const setOpt = <K extends keyof OptionalFeatures>(
+    key: K,
+    value: OptionalFeatures[K]
+  ) =>
+    setOpts((o) => {
+      const next = { ...o, [key]: value };
+      saveOptions(next);
+      return next;
+    });
+  // Interface language (per browser): Auto-detect, English, 中文, 日本語.
+  const [langSetting, setLangSettingState] =
+    useState<LangSetting>(getLangSetting);
+  // ?info=terms|privacy|help opens a local page (linked from shared chats).
+  const [infoPage, setInfoPage] = useState<
+    | null
+    | "help"
+    | "releases"
+    | "terms"
+    | "privacy"
+    | "about-plugins"
+    | "develop-plugin"
+  >(() => {
+    const p = new URLSearchParams(location.search).get("info");
+    return p === "terms" || p === "privacy" || p === "help" ? p : null;
+  });
+  const [unverifiedOpen, setUnverifiedOpen] = useState(false);
+  const [unverifiedDomain, setUnverifiedDomain] = useState("");
+  const [unverifiedChecked, setUnverifiedChecked] = useState(false);
+  const [storePage, setStorePage] = useState(0);
+  const [exportConfirm, setExportConfirm] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deleteEmail, setDeleteEmail] = useState("");
+  const [deleteWord, setDeleteWord] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState("");
+  // Re-evaluated whenever the modal opens (the clock moves on).
+  const loginIsRecent = useMemo(
+    () => !!boot?.loginAt && Date.now() - boot.loginAt < 10 * 60 * 1000,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [boot?.loginAt, deleteAccountOpen]
+  );
 
   const [theme, setTheme] = useState(
     () => localStorage.getItem("revival-theme") || "dark"
@@ -245,6 +334,11 @@ export function App() {
       }
     }),
     [pluginPickerOpen, setPluginPickerOpen] = useState(false),
+    // Plugin store (August 2023): first-visit disclaimer, Developer info,
+    // and the Installing / Uninstalling button state while the server saves.
+    [storeDisclaimer, setStoreDisclaimer] = useState(false),
+    [devInfoFor, setDevInfoFor] = useState<string | null>(null),
+    [pluginPending, setPluginPending] = useState<Record<string, "installing" | "uninstalling">>({}),
     [storeTab, setStoreTab] = useState("Popular"),
     [storeCategory, setStoreCategory] = useState("All"),
     [search, setSearch] = useState(""),
@@ -269,6 +363,8 @@ export function App() {
     [confirmDeleteAll, setConfirmDeleteAll] = useState(false),
     [confirmDeleteCurrent, setConfirmDeleteCurrent] = useState(false),
     [capInfo, setCapInfo] = useState<{ resetAt?: number } | null>(null),
+    [historyExpired, setHistoryExpired] = useState(false),
+    [capExpired, setCapExpired] = useState(false),
     [sandboxState, setSandboxState] = useState<SandboxHealth | null>(null),
     [inlineRenameId, setInlineRenameId] = useState<string | null>(null),
     [inlineRenameVal, setInlineRenameVal] = useState(""),
@@ -284,10 +380,15 @@ export function App() {
       value: "up" | "down";
       text: string;
       reasons: FeedbackReason[];
+      /** August 2023: thumbs-down on a regenerated reply first asks which
+       * answer is better (side by side), then for the critique. */
+      stage?: "compare" | "critique";
+      originalId?: string;
     } | null>(null),
     [comparisonFor, setComparisonFor] = useState<string | null>(null),
     [shareOpen, setShareOpen] = useState<string | null>(null),
     [sharedLinksOpen, setSharedLinksOpen] = useState(false),
+    [sharedMenu, setSharedMenu] = useState(false),
     [sharedLinks, setSharedLinks] = useState<ShareSummary[]>([]),
     [toasts, setToasts] = useState<Toast[]>([]);
 
@@ -301,6 +402,22 @@ export function App() {
   const user = boot?.user;
   const invoices = boot?.invoices || [];
   const isPlus = user ? user.plan === "plus" : false;
+  // August 2023: brand-new accounts see "Tips for getting started" once.
+  const [onboardingDone, setOnboardingDone] = useState(0);
+  const onboardingFor = useMemo(() => {
+    if (!user) return null;
+    if (Date.now() - user.createdAt > 24 * 3600 * 1000) return null;
+    if (localStorage.getItem("revival-onboarded-" + user.id)) return null;
+    return user.id;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.createdAt, onboardingDone]);
+  const finishOnboarding = () => {
+    if (user) localStorage.setItem("revival-onboarded-" + user.id, "1");
+    setOnboardingDone((n) => n + 1);
+  };
+  const deleteReady =
+    deleteWord === "DELETE" &&
+    deleteEmail.trim().toLowerCase() === (user?.email || "").toLowerCase();
   const userInitial = (user?.name?.trim()?.[0] || "U").toUpperCase();
   const userAvatarColor = user?.avatarColor || "#bc6938";
 
@@ -310,7 +427,9 @@ export function App() {
     selectedMode = current?.mode || effectiveMode,
     empty = !current?.messages.length;
 
-  const groupedChats = useMemo(() => groupChatsByTime(chats), [chats]);
+  const lang = useLang();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const groupedChats = useMemo(() => groupChatsByTime(chats), [chats, lang]);
   const pluginIcons = useMemo(
     () => Object.fromEntries((boot?.plugins || []).map((p) => [p.name, p.icon])),
     [boot?.plugins]
@@ -376,10 +495,27 @@ export function App() {
     const b = await bootstrap();
     setBoot(b);
     const validIds = new Set(b.plugins.map((p) => p.id));
-    setInstalled((prev) => prev.filter((id) => validIds.has(id)));
-    setEnabledPlugins((prev) =>
-      prev.filter((id) => validIds.has(id)).slice(0, 3)
-    );
+    if (b.pluginPrefs) {
+      // Saved for this account on the server: that wins over this browser.
+      const inst = b.pluginPrefs.installed.filter((id) => validIds.has(id));
+      const en = b.pluginPrefs.enabled.filter((id) => inst.includes(id)).slice(0, 3);
+      savedPluginPrefs.current = JSON.stringify({ installed: inst, enabled: en });
+      setInstalled(inst);
+      setEnabledPlugins(en);
+    } else if (b.user && localStorage.getItem("revival-plugins-migrated")) {
+      // A new account on a browser whose list already moved to another one.
+      savedPluginPrefs.current = "";
+      setInstalled([]);
+      setEnabledPlugins([]);
+    } else {
+      // First run with server-side prefs: this browser's list is uploaded.
+      savedPluginPrefs.current = "";
+      setInstalled((prev) => prev.filter((id) => validIds.has(id)));
+      setEnabledPlugins((prev) =>
+        prev.filter((id) => validIds.has(id)).slice(0, 3)
+      );
+    }
+    pluginPrefsReady.current = Boolean(b.user);
     if (b.searchPlugin?.baseURL) {
       setSearchBaseInput(b.searchPlugin.baseURL);
     }
@@ -456,6 +592,34 @@ export function App() {
     );
   }, [enabledPlugins]);
 
+  // Installed / enabled plugins follow the account (server), like 2023.
+  const savedPluginPrefs = useRef(""),
+    pluginPrefsReady = useRef(false);
+  const savePluginPrefs = useCallback(
+    async (prefs: { installed: string[]; enabled: string[] }) => {
+      const json = JSON.stringify(prefs);
+      if (json === savedPluginPrefs.current) return;
+      await api("/plugins/prefs", { method: "PUT", body: json });
+      savedPluginPrefs.current = json;
+      localStorage.setItem("revival-plugins-migrated", "1");
+    },
+    []
+  );
+  useEffect(() => {
+    if (!pluginPrefsReady.current) return;
+    const enabled = enabledPlugins.filter((id) => installed.includes(id));
+    const t = window.setTimeout(() => {
+      savePluginPrefs({ installed, enabled }).catch(() => {});
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [installed, enabledPlugins, savePluginPrefs]);
+
+  useEffect(() => {
+    if (store && !localStorage.getItem("revival-plugin-store-disclaimer"))
+      setStoreDisclaimer(true);
+    if (!store) setDevInfoFor(null);
+  }, [store]);
+
   const updateScrollState = useCallback(() => {
     const el = scroll.current;
     if (!el) return;
@@ -484,8 +648,25 @@ export function App() {
     []
   );
 
+  // August 2023: once the GPT-4 cap window has passed, the banner says so.
+  useEffect(() => {
+    setCapExpired(false);
+    if (!capInfo?.resetAt) return;
+    const wait = capInfo.resetAt - Date.now();
+    if (wait <= 0) {
+      setCapExpired(true);
+      return;
+    }
+    const t = window.setTimeout(() => setCapExpired(true), Math.min(wait, 2 ** 31 - 1));
+    return () => window.clearTimeout(t);
+  }, [capInfo]);
+  useEffect(() => {
+    if (opts.unlimitedGpt4) setCapInfo(null);
+  }, [opts.unlimitedGpt4]);
+
   const newChat = useCallback(() => {
     if (busy || uploading) return;
+    setHistoryExpired(false);
     setCurrent(undefined);
     currentRef.current = undefined;
     setAttached([]);
@@ -542,7 +723,7 @@ export function App() {
         if (lastAssistant) {
           e.preventDefault();
           void navigator.clipboard.writeText(lastAssistant.text);
-          setNotice("Copied last response to clipboard.");
+          setNotice(tx("Copied last response to clipboard."));
           setTimeout(() => setNotice(""), 2000);
         }
         return;
@@ -568,7 +749,7 @@ export function App() {
         if (code) {
           e.preventDefault();
           void navigator.clipboard.writeText(code);
-          setNotice("Copied last code block to clipboard.");
+          setNotice(tx("Copied last code block to clipboard."));
           setTimeout(() => setNotice(""), 2000);
         }
       }
@@ -576,6 +757,23 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [newChat, openCustomInstructions]);
+
+  // Escape closes the "?" menu and the account menu like the other popovers.
+  useEffect(() => {
+    if (!helpMenu && !account) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.shiftKey) {
+        setHelpMenu(false);
+        setAccount(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [helpMenu, account]);
+
+  useEffect(() => {
+    setStorePage(0);
+  }, [storeTab, storeCategory, search]);
 
   // Local Docker sandbox availability: checked when Code Interpreter is
   // selected, when the window regains focus, and on the Backend settings page.
@@ -593,7 +791,13 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedModel, selectedMode, boot?.codeExecutor]);
   useEffect(() => {
-    if (settings && settingsTab === "Backend") void checkSandbox();
+    if (settings && settingsTab === "Backend") {
+      void checkSandbox();
+      // Refresh token / prompt-cache totals shown on this tab.
+      void bootstrap()
+        .then((b) => setBoot(b))
+        .catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, settingsTab]);
 
@@ -602,6 +806,7 @@ export function App() {
     try {
       const next = await api<Chat>("/chats/" + c.id);
       setCurrent(next);
+      setHistoryExpired(false);
       setAttached([]);
       setDraft("");
       setError("");
@@ -667,18 +872,29 @@ export function App() {
     setSearchKeyOpen(true);
   }
 
-  function toggleInstallPlugin(id: string) {
-    if (installed.includes(id)) {
-      setInstalled((prev) => prev.filter((x) => x !== id));
-      setEnabledPlugins((prev) => prev.filter((x) => x !== id));
-      return;
-    }
-    setInstalled((prev) => [...prev, id]);
-    setEnabledPlugins((prev) =>
-      prev.length < 3 && !prev.includes(id) ? [...prev, id] : prev
-    );
-    if (id === "internet_research" && !boot?.searchPlugin?.configured) {
-      openSearchKeyModal();
+  async function toggleInstallPlugin(id: string) {
+    if (pluginPending[id]) return;
+    const removing = installed.includes(id);
+    const nextInstalled = removing
+      ? installed.filter((x) => x !== id)
+      : [...installed, id];
+    const nextEnabled = removing
+      ? enabledPlugins.filter((x) => x !== id)
+      : enabledPlugins.length < 3 && !enabledPlugins.includes(id)
+      ? [...enabledPlugins, id]
+      : enabledPlugins;
+    setPluginPending((p) => ({ ...p, [id]: removing ? "uninstalling" : "installing" }));
+    try {
+      if (pluginPrefsReady.current)
+        await savePluginPrefs({ installed: nextInstalled, enabled: nextEnabled });
+      setInstalled(nextInstalled);
+      setEnabledPlugins(nextEnabled);
+      if (!removing && id === "internet_research" && !boot?.searchPlugin?.configured)
+        openSearchKeyModal();
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setPluginPending(({ [id]: _, ...rest }) => rest);
     }
   }
 
@@ -717,7 +933,7 @@ export function App() {
       );
       setSearchKeyInput("");
       setSearchKeyOpen(false);
-      setNotice("Internet Research (DeepSeek Search API) configuration saved.");
+      setNotice(tx("Internet Research (DeepSeek Search API) configuration saved."));
     } catch (e) {
       setSearchTestMsg({ ok: false, text: (e as Error).message });
     }
@@ -733,7 +949,7 @@ export function App() {
       setSearchKeyInput("");
       setSearchTestMsg({
         ok: true,
-        text: "Session API key cleared.",
+        text: tx("Session API key cleared."),
       });
     } catch (e) {
       setSearchTestMsg({ ok: false, text: (e as Error).message });
@@ -768,6 +984,54 @@ export function App() {
       setSearchTestMsg({ ok: false, text: (e as Error).message });
     } finally {
       setSearchTesting(false);
+    }
+  }
+
+  const storeMatches = (p: NonNullable<typeof boot>["plugins"][number]) => {
+    if (storeTab === "Installed" && !installed.includes(p.id))
+      return false;
+    if (storeTab === "Popular" && !p.tags.includes("popular"))
+      return false;
+    if (storeTab === "New" && !p.tags.includes("new"))
+      return false;
+    if (storeCategory !== "All" && p.category !== storeCategory)
+      return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.name +
+      " " +
+      p.description +
+      " " +
+      p.category +
+      " " +
+      p.author
+    )
+      .toLowerCase()
+      .includes(q);
+  };
+  const storeMatchCount = boot?.plugins.filter(storeMatches).length ?? 0;
+  const storePages = Math.max(1, Math.ceil(storeMatchCount / 8));
+  const storePageSafe = Math.min(storePage, storePages - 1);
+
+  async function deleteAccount() {
+    setDeletingAccount(true);
+    setDeleteAccountError("");
+    try {
+      await api("/account", {
+        method: "DELETE",
+        body: JSON.stringify({ email: deleteEmail.trim(), confirm: deleteWord }),
+      });
+      setDeleteAccountOpen(false);
+      setSettings(false);
+      setCurrent(undefined);
+      currentRef.current = undefined;
+      setChats([]);
+      await loadSessionState();
+    } catch (e) {
+      setDeleteAccountError((e as Error).message);
+    } finally {
+      setDeletingAccount(false);
     }
   }
 
@@ -817,6 +1081,7 @@ export function App() {
           text: outgoingText,
           files: action === "send" ? attached.map((f) => f.id) : [],
           messageId,
+          options: serverOptions(opts),
         },
         controller.signal,
         (event, data) => {
@@ -941,6 +1206,18 @@ export function App() {
                 }),
               };
             });
+          if (event === "diagram")
+            setCurrent((old) => {
+              if (!old) return old;
+              return {
+                ...old,
+                messages: old.messages.map((m, i) =>
+                  i === old.messages.length - 1
+                    ? { ...m, parts: [...(m.parts || []), data as MessagePart] }
+                    : m
+                ),
+              };
+            });
           if (event === "notice") setNotice(data.message);
           // 2023: the failure shows inside the reply (short sentence +
           // Regenerate), not as a page banner.
@@ -1000,6 +1277,7 @@ export function App() {
     } catch (e) {
       const err = e as Error & { code?: string; resetAt?: number };
       if (err.code === "gpt4_cap") setCapInfo({ resetAt: err.resetAt });
+      else if (err.code === "history_off_expired") setHistoryExpired(true);
       else if (err.name !== "AbortError") setError(err.message);
       const c = currentRef.current;
       if (c) {
@@ -1030,14 +1308,17 @@ export function App() {
     const filesArr = Array.from(list);
     if (!filesArr.length) return;
     const remaining = Math.max(0, 10 - attached.length);
+    // August 2023 wording (PromptFilePicker).
+    const tooMany = tx(
+      "Too many files uploaded. Maximum number of files at a time is {maxNum}",
+      { maxNum: 10 }
+    );
     if (!remaining) {
-      setError("Maximum 10 files per message.");
+      setError(tooMany);
       return;
     }
     const batch = filesArr.slice(0, remaining);
-    if (filesArr.length > remaining) {
-      setNotice(`Only the first ${remaining} files were queued (max 10 per message).`);
-    }
+    if (filesArr.length > remaining) setNotice(tooMany);
     setUploading(true);
     setError("");
     try {
@@ -1045,9 +1326,9 @@ export function App() {
       for (const f of batch) {
         if (boot && f.size > boot.maxUploadBytes) {
           setError(
-            `${f.name} is too large. Maximum ${
-              boot.maxUploadBytes / 1024 ** 2
-            } MB.`
+            tx("File is too large. Maximum file size is {size}MB", {
+              size: Math.round(boot.maxUploadBytes / 1024 ** 2),
+            })
           );
           continue;
         }
@@ -1175,8 +1456,22 @@ export function App() {
       );
       setCurrent(updated);
       // July 2023: a rating opens "Provide additional feedback".
+      const branch = getBranchInfo(updated, messageId);
+      const target = updated.mapping?.[messageId]?.message;
+      const compare =
+        feedback === "down" &&
+        branch?.prevId &&
+        !target?.comparison &&
+        updated.mapping?.[branch.prevId]?.message.status === "completed";
       if (feedback)
-        setFeedbackDraft({ messageId, value: feedback, text: "", reasons: [] });
+        setFeedbackDraft({
+          messageId,
+          value: feedback,
+          text: "",
+          reasons: [],
+          stage: compare ? "compare" : "critique",
+          originalId: compare ? branch!.prevId : undefined,
+        });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -1223,12 +1518,32 @@ export function App() {
     }
   }
 
+  /** "Pick the best answer" step; the conversation continues with the pick. */
+  async function pickBestAnswer(choice: "new" | "original" | "same" | "skip") {
+    const draftNow = feedbackDraft;
+    if (!draftNow) return;
+    setFeedbackDraft({ ...draftNow, stage: "critique" });
+    if (choice === "skip") return;
+    await handleComparison(draftNow.messageId, choice);
+    if (choice === "original" && draftNow.originalId)
+      await handleSwitchBranch(draftNow.originalId);
+  }
+
   async function openSharedLinks() {
     try {
       setSharedLinks(await api<ShareSummary[]>("/shares"));
       setSharedLinksOpen(true);
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+
+  async function deleteAllSharedLinks() {
+    try {
+      await api("/shares", { method: "DELETE" });
+      setSharedLinks([]);
+    } catch (e) {
+      setError(tx("Deleting shared links failed"));
     }
   }
 
@@ -1256,16 +1571,13 @@ export function App() {
   }
 
   async function saveCustomInstructions(next: CustomInstructions) {
-    try {
-      const saved = await api<CustomInstructions>("/custom-instructions", {
-        method: "PUT",
-        body: JSON.stringify(next),
-      });
-      setCustomInstructions(saved);
-      setCiOpen(false);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    // Errors surface inside the dialog.
+    const saved = await api<CustomInstructions>("/custom-instructions", {
+      method: "PUT",
+      body: JSON.stringify(next),
+    });
+    setCustomInstructions(saved);
+    setCiOpen(false);
   }
 
   const openHoverMenu = (target: "gpt4" | "gpt35") => {
@@ -1299,7 +1611,7 @@ export function App() {
         if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
       }}
     >
-      <div className="model-switch" aria-label="Model selector">
+      <div className="model-switch" aria-label={tx("Model selector")}>
         <button
           type="button"
           aria-pressed={selectedModel === "gpt35"}
@@ -1322,7 +1634,7 @@ export function App() {
             fill="currentColor"
             className={selectedModel === "gpt35" ? "gpt35-active-icon" : ""}
           />
-          GPT-3.5
+          {tx("GPT-3.5")}
         </button>
         <button
           type="button"
@@ -1348,7 +1660,7 @@ export function App() {
           }}
         >
           {gpt4PillIcon}
-          GPT-4
+          {tx("GPT-4")}
           {!isPlus && <Lock size={13} className="gpt4-lock-icon" />}
         </button>
       </div>
@@ -1356,9 +1668,9 @@ export function App() {
         <div className="model-menu model-menu-info" role="tooltip">
           <div className="model-description">
             <strong>
-              Our fastest model, great for most everyday tasks.
+              {tx("Our fastest model, great for most everyday tasks.")}
             </strong>
-            <small>Available to Free and Plus users</small>
+            <small>{tx("Available to Free and Plus users")}</small>
           </div>
         </div>
       )}
@@ -1376,19 +1688,26 @@ export function App() {
           <div className="model-menu" role="menu">
             <div className="model-description">
               <strong>
-                Our most capable model, great for tasks that require creativity
-                and advanced reasoning.
+                {tx("Our most capable model, great for tasks that require creativity and advanced reasoning.")}
               </strong>
-              <small>Available exclusively to Plus users</small>
+              <small>{tx("Available exclusively to Plus users")}</small>
+              {!opts.unlimitedGpt4 && (
               <small>
-                GPT-4 currently has a cap of {boot?.gpt4Cap?.messages ?? 50}{" "}
-                {(boot?.gpt4Cap?.messages ?? 50) === 1 ? "message" : "messages"}{" "}
-                every{" "}
-                {(boot?.gpt4Cap?.hours ?? 3) === 1
-                  ? "hour"
-                  : `${boot?.gpt4Cap?.hours ?? 3} hours`}
-                .
+                {tx(
+                  (boot?.gpt4Cap?.messages ?? 50) === 1
+                    ? (boot?.gpt4Cap?.hours ?? 3) === 1
+                      ? "GPT-4 currently has a cap of {n} message every hour."
+                      : "GPT-4 currently has a cap of {n} message every {h} hours."
+                    : (boot?.gpt4Cap?.hours ?? 3) === 1
+                    ? "GPT-4 currently has a cap of {n} messages every hour."
+                    : "GPT-4 currently has a cap of {n} messages every {h} hours.",
+                  {
+                    n: boot?.gpt4Cap?.messages ?? 50,
+                    h: boot?.gpt4Cap?.hours ?? 3,
+                  }
+                )}
               </small>
+              )}
             </div>
             {isPlus ? (
               (["default", "code", "plugins"] as Mode[]).map((m) => (
@@ -1410,7 +1729,8 @@ export function App() {
                     <Puzzle size={16} />
                   )}
                   <span>
-                    {labels[m]} {m !== "default" && <em>Beta</em>}
+                    {tx(m === "code" ? ciName(opts.uiVersion) : labels[m])}{" "}
+                    {m !== "default" && <em>{tx("Beta")}</em>}
                   </span>
                   {selectedModel === "gpt4" && mode === m && (
                     <Check size={16} className="check-blue" />
@@ -1420,8 +1740,7 @@ export function App() {
             ) : (
               <div className="model-upsell-box">
                 <p>
-                  Unlock GPT-4, Code Interpreter, and 10 Plugins with ChatGPT
-                  Plus (USD $20/mo simulated).
+                  {tx("Unlock GPT-4, Code Interpreter, and 10 Plugins with ChatGPT Plus (USD $20/mo simulated).")}
                 </p>
                 <button
                   type="button"
@@ -1432,7 +1751,7 @@ export function App() {
                     setPlanOpen(true);
                   }}
                 >
-                  Upgrade to ChatGPT Plus
+                  {tx("Upgrade to ChatGPT Plus")}
                 </button>
               </div>
             )}
@@ -1464,7 +1783,7 @@ export function App() {
                 })}
               </span>
             ) : (
-              <span>No plugins enabled</span>
+              <span>{tx("No plugins enabled")}</span>
             )}
             <ChevronDown size={14} />
           </button>
@@ -1484,7 +1803,9 @@ export function App() {
                 {installed.length > 0 ? (
                   <>
                     <div className="plugins-dropdown-meta">
-                      <span>Enabled ({enabledPlugins.length}/3)</span>
+                      <span>
+                        {tx("Enabled ({n}/3)", { n: enabledPlugins.length })}
+                      </span>
                     </div>
                     {installed.map((id) => {
                       const p = boot?.plugins.find((x) => x.id === id);
@@ -1525,7 +1846,7 @@ export function App() {
                     setStore(true);
                   }}
                 >
-                  <span>Plugin store</span>
+                  <span>{tx("Plugin store")}</span>
                   <ChevronRight size={15} />
                 </button>
               </div>
@@ -1538,12 +1859,12 @@ export function App() {
 
   const conversationModelHeader =
     selectedModel === "gpt35"
-      ? "Model: Default (GPT-3.5)"
+      ? tx("Model: Default (GPT-3.5)")
       : selectedMode === "code"
-      ? "Model: Code Interpreter"
+      ? tx("Model: {name}", { name: tx(ciName(opts.uiVersion)) })
       : selectedMode === "plugins"
-      ? "Model: Plugins"
-      : "Model: Default (GPT-4)";
+      ? tx("Model: Plugins")
+      : tx("Model: Default (GPT-4)");
 
   if (bootReady && !boot?.requiresLogin && !user) {
     return (
@@ -1570,7 +1891,7 @@ export function App() {
       />
       <aside
         className={"sidebar " + (sidebar ? "shown" : "")}
-        aria-label="Chat history"
+        aria-label={tx("Chat history")}
       >
         <div className="sidebar-top">
           <button
@@ -1580,22 +1901,19 @@ export function App() {
             disabled={busy || uploading}
           >
             <Plus size={16} />
-            New chat
+            {tx("New chat")}
           </button>
-          <IconButton label="Close sidebar" onClick={() => setSidebar(false)}>
+          <IconButton label={tx("Close sidebar")} onClick={() => setSidebar(false)}>
             <PanelLeftClose size={17} />
           </IconButton>
         </div>
         {!historyEnabled ? (
           <div className="history-off" role="status">
             <p>
-              <strong>Chat History is off for this browser.</strong>
+              <strong>{tx("Chat History is off for this browser.")}</strong>
             </p>
             <p>
-              When history is turned off, new chats on this browser won&apos;t
-              appear in your history or be stored on this server for longer
-              than 30 days. This setting does not sync across browsers or
-              devices.
+              {tx("When history is turned off, new chats on this browser won't appear in your history or be stored on this server for longer than 30 days. This setting does not sync across browsers or devices.")}
             </p>
             <button
               type="button"
@@ -1603,14 +1921,14 @@ export function App() {
               onClick={() => setHistoryEnabled(true)}
             >
               <Power size={15} />
-              Enable chat history
+              {tx("Enable chat history")}
             </button>
           </div>
         ) : (
         <nav className="history">
           {groupedChats.map((group) => (
             <div className="history-group" key={group.label}>
-              <div className="history-label">{group.label}</div>
+              <div className="history-label">{tx(group.label)}</div>
               {group.items.map((c) => {
                 const isActive = current?.id === c.id;
                 const isRenaming = inlineRenameId === c.id;
@@ -1635,7 +1953,7 @@ export function App() {
                         <MessageSquare size={15} />
                         <input
                           autoFocus
-                          aria-label="Rename conversation"
+                          aria-label={tx("Rename conversation")}
                           value={inlineRenameVal}
                           maxLength={100}
                           onChange={(e) => setInlineRenameVal(e.target.value)}
@@ -1644,13 +1962,13 @@ export function App() {
                           }}
                         />
                         <IconButton
-                          label="Save title"
+                          label={tx("Save title")}
                           onClick={() => void commitInlineRename(c.id)}
                         >
                           <Check size={14} />
                         </IconButton>
                         <IconButton
-                          label="Cancel rename"
+                          label={tx("Cancel rename")}
                           onClick={() => setInlineRenameId(null)}
                         >
                           <X size={14} />
@@ -1659,16 +1977,16 @@ export function App() {
                     ) : isDeleting ? (
                       <div className="history-inline-confirm">
                         <Trash2 size={14} />
-                        <span>Delete “{c.title}”?</span>
+                        <span>{tx("Delete “{title}”?", { title: c.title })}</span>
                         <div className="history-inline-btns">
                           <IconButton
-                            label={"Confirm delete " + c.title}
+                            label={tx("Confirm delete {title}", { title: c.title })}
                             onClick={() => void deleteSingleChat(c.id)}
                           >
                             <Check size={14} />
                           </IconButton>
                           <IconButton
-                            label="Cancel delete"
+                            label={tx("Cancel delete")}
                             onClick={() => setInlineDeleteId(null)}
                           >
                             <X size={14} />
@@ -1692,7 +2010,7 @@ export function App() {
                         </button>
                         <div className="history-actions">
                           <IconButton
-                            label={"Rename " + c.title}
+                            label={tx("Rename {title}", { title: c.title })}
                             disabled={busy}
                             onClick={() => {
                               setInlineDeleteId(null);
@@ -1703,14 +2021,14 @@ export function App() {
                             <Pencil size={14} />
                           </IconButton>
                           <IconButton
-                            label={"Share " + c.title}
+                            label={tx("Share {title}", { title: c.title })}
                             disabled={busy}
                             onClick={() => setShareOpen(c.id)}
                           >
                             <Share size={14} />
                           </IconButton>
                           <IconButton
-                            label={"Delete " + c.title}
+                            label={tx("Delete {title}", { title: c.title })}
                             disabled={busy}
                             onClick={() => {
                               setInlineRenameId(null);
@@ -1737,8 +2055,8 @@ export function App() {
               onClick={() => setPlanOpen(true)}
             >
               <User size={16} />
-              <span>Upgrade to Plus</span>
-              <span className="new-pill">NEW</span>
+              <span>{tx("Upgrade to Plus")}</span>
+              <span className="new-pill">{tx("NEW")}</span>
             </button>
           )}
           <div className="account-wrap">
@@ -1764,8 +2082,8 @@ export function App() {
                     }}
                   >
                     <Sparkles size={16} />
-                    {isPlus ? "My plan" : "Upgrade to Plus"}
-                    {!isPlus && <span className="new-pill">NEW</span>}
+                    {isPlus ? tx("My plan") : tx("Upgrade to Plus")}
+                    {!isPlus && <span className="new-pill">{tx("NEW")}</span>}
                   </button>
                   <button
                     type="button"
@@ -1773,9 +2091,9 @@ export function App() {
                     onClick={openCustomInstructions}
                   >
                     <SlidersHorizontal size={16} />
-                    Custom instructions
+                    {tx("Custom instructions")}
                     {customInstructions.enabled && (
-                      <span className="menu-dot" aria-label="Enabled" />
+                      <span className="menu-dot" aria-label={tx("Enabled")} />
                     )}
                   </button>
                   <button
@@ -1788,7 +2106,7 @@ export function App() {
                     }}
                   >
                     <Settings size={16} />
-                    {isPlus ? "Settings & Beta" : "Settings"}
+                    {isPlus ? tx("Settings & Beta") : tx("Settings")}
                   </button>
                   <div className="menu-divider" />
                   <button
@@ -1800,7 +2118,7 @@ export function App() {
                     }}
                   >
                     <Trash2 size={16} />
-                    Clear conversations
+                    {tx("Clear conversations")}
                   </button>
                   <button
                     type="button"
@@ -1808,7 +2126,7 @@ export function App() {
                     onClick={() => void handleAccountLogout()}
                   >
                     <LogOut size={16} />
-                    Log out
+                    {tx("Log out")}
                   </button>
                 </div>
               </>
@@ -1825,8 +2143,8 @@ export function App() {
               >
                 {userInitial}
               </span>
-              <strong>{user?.name || "Revival User"}</strong>
-              {isPlus && <span className="plan">PLUS</span>}
+              <strong>{user?.name || tx("Revival User")}</strong>
+              {isPlus && <span className="plan">{tx("PLUS")}</span>}
               <MoreHorizontal size={16} />
             </button>
           </div>
@@ -1857,8 +2175,12 @@ export function App() {
           <div className="drop-overlay" aria-live="polite">
             <div className="drop-overlay-card">
               <Upload size={28} />
-              <strong>Drop files to upload to Code Interpreter</strong>
-              <span>Up to 10 files per message · CSV, Excel, PDF, ZIP, images &amp; code</span>
+              <strong>
+                {tx("Drop files to upload to {name}", {
+                  name: tx(ciName(opts.uiVersion)),
+                })}
+              </strong>
+              <span>{tx("Up to 10 files per message · CSV, Excel, PDF, ZIP, images & code")}</span>
             </div>
           </div>
         )}
@@ -1867,17 +2189,17 @@ export function App() {
             type="button"
             className="open-sidebar icon-button"
             onClick={() => setSidebar(true)}
-            aria-label="Open sidebar"
+            aria-label={tx("Open sidebar")}
           >
             <PanelLeftOpen size={18} />
           </button>
         )}
         <header className="mobile-header">
-          <IconButton label="Open history" onClick={() => setSidebar(true)}>
-            <PanelLeftOpen size={20} />
+          <IconButton label={tx("Open history")} onClick={() => setSidebar(true)}>
+            {opts.mobileHamburger ? <Menu size={22} /> : <PanelLeftOpen size={20} />}
           </IconButton>
-          <span>{current?.title || "New chat"}</span>
-          <IconButton label="New chat" onClick={newChat}>
+          <span>{current?.title || tx("New chat")}</span>
+          <IconButton label={tx("New chat")} onClick={newChat}>
             <Plus size={22} />
           </IconButton>
         </header>
@@ -1888,7 +2210,13 @@ export function App() {
         >
           {empty ? (
             <div className="empty-stage">
-              {modelSelector}
+              {/* Until the account (plan) is known, a placeholder keeps the
+                  switcher from flashing GPT-3.5 for Plus users. */}
+              {bootReady ? (
+                modelSelector
+              ) : (
+                <div className="model-area model-area-placeholder" aria-hidden="true" />
+              )}
               <Home isPlus={isPlus} />
             </div>
           ) : (
@@ -1901,12 +2229,17 @@ export function App() {
                   <Puzzle size={14} className="purple" />
                 )}
                 <span>{conversationModelHeader}</span>
+                {current?.customInstructions?.enabled &&
+                  (current.customInstructions.about.trim() ||
+                    current.customInstructions.response.trim()) && (
+                    <CustomInstructionsInfo ci={current.customInstructions} />
+                  )}
                 {selectedModel === "gpt4" &&
                   selectedMode === "plugins" &&
                   current?.plugins?.length ? (
                     <span className="header-plugin-badges">
                       <span className="header-sep">•</span>
-                      <span>Enabled plugins:</span>
+                      <span>{tx("Enabled plugins:")}</span>
                       {current.plugins.map((id) => {
                         const p = boot?.plugins.find((x) => x.id === id);
                         if (!p) return null;
@@ -1948,6 +2281,24 @@ export function App() {
                   }
                 />
               ))}
+              {historyExpired && (
+                <div className="history-expired">
+                  <div role="alert" className="message-error">
+                    <p>
+                      {tx("Sorry, conversations created when Chat History is off expire after 6 hours of inactivity. Please start a new conversation to continue using ChatGPT.")}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {opts.suggestionsBelowReply && suggestionsPresence.mounted && (
+                <div className="suggested-replies-inline">
+                  <SuggestedReplies
+                    items={shownSuggestions.current}
+                    state={suggestionsPresence.state}
+                    onSelect={(text) => void send("send", undefined, text)}
+                  />
+                </div>
+              )}
               <div className="scroll-cushion" aria-hidden="true" />
             </>
           )}
@@ -1961,7 +2312,7 @@ export function App() {
               }
               tabIndex={showScrollDown ? 0 : -1}
               aria-hidden={!showScrollDown}
-              aria-label="Scroll to bottom"
+              aria-label={tx("Scroll to bottom")}
               onClick={() =>
                 scroll.current?.scrollTo({
                   top: scroll.current.scrollHeight,
@@ -1975,25 +2326,47 @@ export function App() {
           {notice && (
             <div className="notice" role="status">
               <span>{notice}</span>
-              <IconButton label="Dismiss notice" onClick={() => setNotice("")}>
+              <IconButton label={tx("Dismiss notice")} onClick={() => setNotice("")}>
                 <X size={14} />
               </IconButton>
             </div>
           )}
-          {capInfo && (
+          {capInfo && capExpired && (
+            <div className="cap-banner" role="status">
+              <span>
+                {tx("You previously reached your usage cap for GPT-4, but you can now try sending your message again")}
+              </span>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setCapInfo(null);
+                  void send();
+                }}
+              >
+                {tx("Try again")}
+              </button>
+              <IconButton label={tx("Dismiss")} onClick={() => setCapInfo(null)}>
+                <X size={14} />
+              </IconButton>
+            </div>
+          )}
+          {capInfo && !capExpired && (
             <div className="cap-banner" role="alert">
               <span>
-                You&apos;ve reached the current usage cap for GPT-4. You can
-                continue with the default model now
                 {capInfo.resetAt
-                  ? `, or try again after ${new Date(
-                      capInfo.resetAt
-                    ).toLocaleTimeString([], {
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}`
-                  : ""}
-                .
+                  ? tx(
+                      "You've reached the current usage cap for GPT-4. You can continue with the default model now, or try again after {time}.",
+                      {
+                        time: formatDate(capInfo.resetAt, {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        }),
+                      }
+                    )
+                  : tx(
+                      "You've reached the current usage cap for GPT-4. You can continue with the default model now."
+                    )}
               </span>
               <button
                 type="button"
@@ -2006,9 +2379,9 @@ export function App() {
                   setDraft(keep);
                 }}
               >
-                Use default model
+                {tx("Use default model")}
               </button>
-              <IconButton label="Dismiss" onClick={() => setCapInfo(null)}>
+              <IconButton label={tx("Dismiss")} onClick={() => setCapInfo(null)}>
                 <X size={14} />
               </IconButton>
             </div>
@@ -2017,15 +2390,52 @@ export function App() {
             selectedMode === "code" &&
             boot?.codeExecutor === "docker" &&
             sandboxState &&
-            !sandboxState.ok && (
+            !sandboxState.ok &&
+            opts.compactSandboxNotice &&
+            empty && (
+              <details className="sandbox-down sandbox-down-compact" role="status">
+                <summary>
+                  {tx("{name} is unavailable right now · Details", {
+                    name: tx(ciName(opts.uiVersion)),
+                  })}
+                </summary>
+                <div className="sandbox-down-detail">
+                  <span>
+                    {tx(sandboxState.reason || "")}
+                    {tx(".")}
+                    {sandboxState.startCommand && (
+                      <>
+                        {" "}
+                        {tx("Start it on the server with")}{" "}
+                        <code>{sandboxState.startCommand}</code>
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="secondary compact-btn"
+                    onClick={() => void checkSandbox(true)}
+                  >
+                    {tx("Check again")}
+                  </button>
+                </div>
+              </details>
+            )}
+          {selectedModel === "gpt4" &&
+            selectedMode === "code" &&
+            boot?.codeExecutor === "docker" &&
+            sandboxState &&
+            !sandboxState.ok &&
+            !opts.compactSandboxNotice && (
               <div className="sandbox-down" role="status">
                 <span>
-                  Code interpreter is unavailable right now ·{" "}
-                  {sandboxState.reason}.
+                  {tx("Code interpreter is unavailable right now ·")}{" "}
+                  {tx(sandboxState.reason || "")}
+                  {tx(".")}
                   {sandboxState.startCommand && (
                     <>
                       {" "}
-                      Start it on the server with{" "}
+                      {tx("Start it on the server with")}{" "}
                       <code>{sandboxState.startCommand}</code>
                     </>
                   )}
@@ -2035,26 +2445,19 @@ export function App() {
                   className="secondary compact-btn"
                   onClick={() => void checkSandbox(true)}
                 >
-                  Check again
+                  {tx("Check again")}
                 </button>
               </div>
             )}
           {error && (
             <div className="error-banner" role="alert">
               <span>{error}</span>
-              <IconButton label="Dismiss error" onClick={() => setError("")}>
+              <IconButton label={tx("Dismiss error")} onClick={() => setError("")}>
                 <X size={15} />
               </IconButton>
             </div>
           )}
-          {suggestionsPresence.mounted && (
-            <SuggestedReplies
-              items={shownSuggestions.current}
-              state={suggestionsPresence.state}
-              onSelect={(text) => void send("send", undefined, text)}
-            />
-          )}
-          {promptGridPresence.mounted && (
+          {promptGridPresence.mounted && bootReady && (
             <PromptExamplesGrid
               state={promptGridPresence.state}
               mode={selectedModel === "gpt4" ? selectedMode : "default"}
@@ -2064,7 +2467,14 @@ export function App() {
             />
           )}
           {!empty && (
-            <div className="generation-actions">
+            <div
+              className={
+                "generation-actions" +
+                (!busy && !opts.suggestionsBelowReply && suggestionsPresence.mounted
+                  ? " with-suggestions"
+                  : "")
+              }
+            >
               {busy ? (
                 <button
                   type="button"
@@ -2072,10 +2482,19 @@ export function App() {
                   onClick={() => void stop()}
                 >
                   <Square size={12} />
-                  Stop generating
+                  {tx("Stop generating")}
                 </button>
               ) : (
                 <>
+                  {/* August 2023: suggestions share the Regenerate row (cards on
+                      the left, buttons on the right), so they add no height. */}
+                  {!opts.suggestionsBelowReply && suggestionsPresence.mounted && (
+                    <SuggestedReplies
+                      items={shownSuggestions.current.slice(0, 2)}
+                      state={suggestionsPresence.state}
+                      onSelect={(text) => void send("send", undefined, text)}
+                    />
+                  )}
                   {canContinue && (
                     <button
                       type="button"
@@ -2083,7 +2502,7 @@ export function App() {
                       onClick={() => void send("continue")}
                     >
                       <Play size={13} />
-                      Continue generating
+                      {tx("Continue generating")}
                     </button>
                   )}
                   <button
@@ -2092,7 +2511,7 @@ export function App() {
                     onClick={() => void send("regenerate")}
                   >
                     <RotateCcw size={13} />
-                    Regenerate
+                    {opts.regenerateResponse ? tx("Regenerate response") : tx("Regenerate")}
                   </button>
                 </>
               )}
@@ -2145,8 +2564,8 @@ export function App() {
                   <button
                     type="button"
                     className="upload-plus-btn"
-                    aria-label="Upload file"
-                    title="Upload file"
+                    aria-label={tx("Upload file")}
+                    title={tx("Upload file")}
                     disabled={busy || uploading || attached.length >= 10}
                     onClick={() => fileInput.current?.click()}
                   >
@@ -2156,8 +2575,8 @@ export function App() {
               )}
               <textarea
                 ref={textarea}
-                aria-label="Send a message"
-                placeholder={uploading ? "Uploading file…" : "Send a message"}
+                aria-label={tx("Send a message")}
+                placeholder={uploading ? tx("Uploading file…") : tx("Send a message")}
                 rows={1}
                 maxLength={32000}
                 value={draft}
@@ -2183,7 +2602,7 @@ export function App() {
                 }}
               />
               {busy ? (
-                <span className="loading-dots" aria-label="Generating">
+                <span className="loading-dots" aria-label={tx("Generating")}>
                   <span>·</span>
                   <span>·</span>
                   <span>·</span>
@@ -2193,7 +2612,7 @@ export function App() {
                   className="send-button"
                   data-model={selectedModel}
                   type="submit"
-                  aria-label="Send message"
+                  aria-label={tx("Send message")}
                   disabled={uploading || (!draft.trim() && !attached.length)}
                 >
                   <Send size={16} />
@@ -2202,18 +2621,25 @@ export function App() {
             </div>
           </form>
           <footer>
-            Free Research Preview. ChatGPT may produce inaccurate information
-            about people, places, or facts.{" "}
+            {/* August 2023 bundle: Plus accounts see no "Free Research
+                Preview." prefix; the version string links to release notes. */}
+            {!isPlus && tx("Free Research Preview. ")}{tx("ChatGPT may produce inaccurate information about people, places, or facts.")}{" "}
+            <button type="button" onClick={() => setInfoPage("releases")}>
+              {`ChatGPT ${opts.uiVersion === "aug29" ? "August 29" : "August 3"} Version`}
+            </button>
+            {" "}
             <button
               type="button"
+              className="footer-revival"
+              title={tx("Settings → Backend")}
               onClick={() => {
                 setSettings(true);
                 setSettingsTab("Backend");
               }}
             >
-              ChatGPT August 2023 Revival
+              {tx("(Revival)")}
             </button>
-            {!boot?.configured && " · Backend not configured"}
+            {!boot?.configured && tx(" · Backend not configured")}
           </footer>
           <div className="help-fab-wrap">
             {helpPresence.mounted && (
@@ -2229,17 +2655,17 @@ export function App() {
                   data-state={helpPresence.state}
                   role="menu"
                 >
+                  {/* August 2023 bundle: exactly two items. */}
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       setHelpMenu(false);
-                      setSettings(true);
-                      setSettingsTab("Backend");
+                      setInfoPage("help");
                     }}
                   >
-                    <Terminal size={15} />
-                    Backend &amp; prompt info
+                    <ExternalLink size={14} />
+                    {tx("Help & FAQ")}
                   </button>
                   <button
                     type="button"
@@ -2250,7 +2676,7 @@ export function App() {
                     }}
                   >
                     <Keyboard size={15} />
-                    Keyboard shortcuts
+                    {tx("Keyboard shortcuts")}
                   </button>
                 </div>
               </>
@@ -2258,8 +2684,8 @@ export function App() {
             <button
               type="button"
               className="help-fab"
-              aria-label="Help and shortcuts"
-              title="Help & shortcuts (⌘/)"
+              aria-label={tx("Help and shortcuts")}
+              title={tx("Help & shortcuts (⌘/)")}
               onClick={() => setHelpMenu((v) => !v)}
             >
               <HelpCircle size={15} />
@@ -2268,9 +2694,9 @@ export function App() {
         </div>
       </main>
       {settings && (
-        <Modal title="Settings" onClose={() => setSettings(false)}>
+        <Modal title={tx("Settings")} onClose={() => setSettings(false)}>
           <div className="settings-layout">
-            <nav aria-label="Settings sections">
+            <nav aria-label={tx("Settings sections")}>
               {[
                 { name: "General", icon: <Settings size={16} /> },
                 // 2023: Beta features was a Plus-only settings section.
@@ -2278,6 +2704,10 @@ export function App() {
                   ? [{ name: "Beta features", icon: <FlaskConical size={16} /> }]
                   : []),
                 { name: "Data controls", icon: <Database size={16} /> },
+                {
+                  name: "Optional features",
+                  icon: <SlidersHorizontal size={16} />,
+                },
                 { name: "Backend", icon: <Terminal size={16} /> },
               ].map((t) => (
                 <button
@@ -2287,7 +2717,7 @@ export function App() {
                   onClick={() => setSettingsTab(t.name)}
                 >
                   {t.icon}
-                  {t.name}
+                  {tx(t.name)}
                 </button>
               ))}
             </nav>
@@ -2295,40 +2725,54 @@ export function App() {
               {settingsTab === "General" && (
                 <>
                   <div className="setting-row">
-                    <span>Theme</span>
+                    <span>{tx("Theme")}</span>
                     <select
-                      aria-label="Theme"
+                      aria-label={tx("Theme")}
                       value={theme}
                       onChange={(e) => setTheme(e.target.value)}
                     >
-                      <option value="system">System</option>
-                      <option value="dark">Dark</option>
-                      <option value="light">Light</option>
+                      <option value="system">{tx("System")}</option>
+                      <option value="dark">{tx("Dark")}</option>
+                      <option value="light">{tx("Light")}</option>
                     </select>
                   </div>
                   <div className="setting-row">
-                    <span>Clear all chats</span>
+                    <span>{tx("Language")}</span>
+                    <select
+                      aria-label={tx("Language")}
+                      value={langSetting}
+                      onChange={(e) => {
+                        const next = e.target.value as LangSetting;
+                        setLangSetting(next);
+                        setLangSettingState(next);
+                      }}
+                    >
+                      {(["auto", "en", "zh", "ja"] as LangSetting[]).map((l) => (
+                        <option key={l} value={l}>
+                          {l === "auto" ? tx(LANGUAGE_NAMES.auto) : LANGUAGE_NAMES[l]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="setting-row">
+                    <span>{tx("Clear all chats")}</span>
                     <button
                       type="button"
                       className="secondary"
                       onClick={() => setConfirmDeleteAll(true)}
                     >
-                      Clear
+                      {tx("Clear")}
                     </button>
                   </div>
                   <p className="muted">
-                    An independent reconstruction of the July–August 2023
-                    interface. No OpenAI sign-in is required. The Plus badge and
-                    version text are historical presentation backed by your
-                    configured server models.
+                    {tx("An independent reconstruction of the July–August 2023 interface. No OpenAI sign-in is required. The Plus badge and version text are historical presentation backed by your configured server models.")}
                   </p>
                 </>
               )}
               {settingsTab === "Beta features" && isPlus && (
                 <>
                   <p>
-                    As a Plus user, enjoy early access to experimental new
-                    features, which may change during development.
+                    {tx("As a Plus user, enjoy early access to experimental new features, which may change during development.")}
                   </p>
                   {[
                     {
@@ -2339,7 +2783,10 @@ export function App() {
                       set: setBetaPlugins,
                     },
                     {
-                      name: "Code interpreter",
+                      name:
+                        opts.uiVersion === "aug29"
+                          ? "Advanced data analysis"
+                          : "Code interpreter",
                       description:
                         "Try a version of ChatGPT that knows how to write and execute python code, and can work with file uploads. Try asking for help with data analysis, image conversions, or editing a code file. Note: files will not persist beyond a single session.",
                       value: betaCode,
@@ -2348,19 +2795,19 @@ export function App() {
                   ].map((t) => (
                     <div className="beta-setting" key={t.name}>
                       <div>
-                        <span>{t.name}</span>
+                        <span>{tx(t.name)}</span>
                         <button
                           type="button"
                           className={"toggle " + (t.value ? "on" : "")}
                           role="switch"
                           aria-checked={t.value}
-                          aria-label={t.name}
+                          aria-label={tx(t.name)}
                           onClick={() => t.set(!t.value)}
                         >
                           <span />
                         </button>
                       </div>
-                      <p>{t.description}</p>
+                      <p>{tx(t.description)}</p>
                     </div>
                   ))}
                 </>
@@ -2369,27 +2816,34 @@ export function App() {
                 <>
                   <div className="beta-setting">
                     <div>
-                      <span>Chat history &amp; training</span>
+                      <span>{tx("Chat history & training")}</span>
                       <button
                         type="button"
                         className={"toggle " + (historyEnabled ? "on" : "")}
                         role="switch"
                         aria-checked={historyEnabled}
-                        aria-label="Chat history & training"
+                        aria-label={tx("Chat history & training")}
                         onClick={() => setHistoryEnabled((v) => !v)}
                       >
                         <span />
                       </button>
                     </div>
                     <p>
-                      Save new chats on this browser to your history. Unsaved
-                      chats will be deleted from this server within 30 days.
-                      This setting does not sync across browsers or devices.
-                      This local project never trains models on your chats.
+                      {tx("Save new chats on this browser to your history. Unsaved chats will be deleted from this server within 30 days. This setting does not sync across browsers or devices. This local project never trains models on your chats.")}{" "}
+                      <button
+                        type="button"
+                        className="inline-link"
+                        onClick={() => {
+                          setSettings(false);
+                          setInfoPage("privacy");
+                        }}
+                      >
+                        {tx("Learn more")}
+                      </button>
                     </p>
                   </div>
                   <div className="setting-row">
-                    <span>Shared links</span>
+                    <span>{tx("Shared links")}</span>
                     <button
                       type="button"
                       className="secondary"
@@ -2398,63 +2852,124 @@ export function App() {
                         void openSharedLinks();
                       }}
                     >
-                      Manage
+                      {tx("Manage")}
                     </button>
                   </div>
                   <div className="setting-row">
-                    <span>Export data</span>
-                    <a className="secondary" href="/api/export">
-                      <Download size={14} />
-                      Export
-                    </a>
+                    <span>{tx("Export data")}</span>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setExportConfirm(true)}
+                    >
+                      {tx("Export")}
+                    </button>
                   </div>
-                  <p>
-                    Conversations are stored on this server, isolated by your
-                    browser session.
-                  </p>
-                  <p className="muted">
-                    Session access expires{" "}
-                    {boot ? new Date(boot.sessionExpires).toLocaleString() : ""}
-                    . Clearing browser cookies loses access. Files are kept for
-                    24 hours by default. Model requests and uploads are sent to
-                    the configured provider.
-                  </p>
-                  <button
-                    type="button"
-                    className="danger"
-                    onClick={() => setConfirmDeleteAll(true)}
-                  >
-                    Delete all conversations
-                  </button>
+                  <div className="setting-row">
+                    <span>{tx("Delete account")}</span>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={!user || user.email === "demo@revival.local"}
+                      title={
+                        user?.email === "demo@revival.local"
+                          ? tx("Not available for the demo account")
+                          : undefined
+                      }
+                      onClick={() => {
+                        setDeleteEmail("");
+                        setDeleteWord("");
+                        setDeleteAccountError("");
+                        setDeleteAccountOpen(true);
+                      }}
+                    >
+                      {tx("Delete")}
+                    </button>
+                  </div>
                 </>
+              )}
+              {settingsTab === "Optional features" && (
+                <div className="optional-features">
+                  <p className="muted">
+                    {tx("Extra 2023 details and conveniences. Each switch applies to this browser only.")}
+                  </p>
+                  {OPTION_GROUPS.map((group) => (
+                    <section key={group.title}>
+                      <h3>{tx(group.title)}</h3>
+                      {group.items.map((item) => (
+                        <div className="beta-setting" key={item.key}>
+                          <div>
+                            <span>{tx(item.name)}</span>
+                            <button
+                              type="button"
+                              className={"toggle " + (opts[item.key] ? "on" : "")}
+                              role="switch"
+                              aria-checked={opts[item.key]}
+                              aria-label={tx(item.name)}
+                              onClick={() => setOpt(item.key, !opts[item.key])}
+                            >
+                              <span />
+                            </button>
+                          </div>
+                          <p>{tx(item.description)}</p>
+                        </div>
+                      ))}
+                      {group.title === "Code Interpreter" && (
+                        <div className="beta-setting">
+                          <div>
+                            <span>{tx("Interface version")}</span>
+                            <select
+                              aria-label={tx("Interface version")}
+                              value={opts.uiVersion}
+                              onChange={(e) =>
+                                setOpt(
+                                  "uiVersion",
+                                  e.target.value === "aug29" ? "aug29" : "aug3"
+                                )
+                              }
+                            >
+                              <option value="aug3">{tx("August 3 · Code Interpreter")}</option>
+                              <option value="aug29">
+                                {tx("August 29 · Advanced Data Analysis")}
+                              </option>
+                            </select>
+                          </div>
+                          <p>
+                            {tx("Late August 2023 renamed Code Interpreter to Advanced Data Analysis. This changes the GPT-4 menu, the conversation header, the Beta toggle and the footer version.")}
+                          </p>
+                        </div>
+                      )}
+                    </section>
+                  ))}
+                </div>
               )}
               {settingsTab === "Backend" && (
                 <>
                   <p>
                     <strong>
                       {boot?.configured
-                        ? "API key configured · live availability unverified"
-                        : "Backend not configured"}
+                        ? tx("API key configured · live availability unverified")
+                        : tx("Backend not configured")}
                     </strong>
                   </p>
                   <dl className="backend-mapping">
-                    <dt>GPT-3.5 label</dt>
+                    <dt>{tx("GPT-3.5 label")}</dt>
                     <dd>{boot?.models.gpt35}</dd>
-                    <dt>GPT-4 label</dt>
+                    <dt>{tx("GPT-4 label")}</dt>
                     <dd>{boot?.models.gpt4}</dd>
-                    <dt>Code Interpreter</dt>
+                    <dt>{tx("Code Interpreter")}</dt>
                     <dd>{boot?.codeModel}</dd>
-                    <dt>Python runtime</dt>
+                    <dt>{tx("Python runtime")}</dt>
                     <dd>
                       {(current?.mode === "code"
                         ? current.codeExecutor || "openai"
                         : boot?.codeExecutor) === "docker"
-                        ? "Local Docker sandbox · network disabled"
-                        : "OpenAI hosted Code Interpreter"}
+                        ? tx("Local Docker sandbox · network disabled")
+                        : tx("OpenAI hosted Code Interpreter")}
                     </dd>
                     {boot?.codeExecutor === "docker" && (
                       <>
-                        <dt>Sandbox status</dt>
+                        <dt>{tx("Sandbox status")}</dt>
                         <dd className="backend-search-row">
                           <span className="sandbox-status">
                             <i
@@ -2469,38 +2984,90 @@ export function App() {
                               aria-hidden="true"
                             />
                             {!sandboxState
-                              ? "Checking…"
+                              ? tx("Checking…")
                               : sandboxState.ok
-                              ? `Running · Docker ${sandboxState.dockerVersion}`
-                              : `${sandboxState.reason} — run: ${sandboxState.startCommand}`}
+                              ? tx("Running · Docker {version}", {
+                                  version: sandboxState.dockerVersion || "",
+                                })
+                              : tx("{reason} — run: {command}", {
+                                  reason: tx(sandboxState.reason || ""),
+                                  command: sandboxState.startCommand || "",
+                                })}
                           </span>
                           <button
                             type="button"
                             className="secondary compact-btn"
                             onClick={() => void checkSandbox(true)}
                           >
-                            Check again
+                            {tx("Check again")}
                           </button>
                         </dd>
                       </>
                     )}
-                    <dt>Active prompt</dt>
+                    <dt>{tx("Active prompt")}</dt>
                     <dd>
                       {boot?.promptProfiles?.[selectedMode]?.title ||
-                        "Restart server to load prompt profiles"}
+                        tx("Restart server to load prompt profiles")}
                     </dd>
-                    <dt>Conversation state</dt>
+                    <dt>{tx("Prompt cache")}</dt>
+                    <dd>
+                      {boot?.promptCache
+                        ? `${
+                            boot.promptCache.keyRejected
+                              ? tx("Provider automatic caching only (gateway rejected prompt_cache_key)")
+                              : boot.promptCache.keyEnabled
+                              ? tx("prompt_cache_key per conversation")
+                              : tx("Provider automatic caching only")
+                          } · ${
+                            boot.promptCache.inputTokens
+                              ? tx("{pct}% of {total} input tokens cached since server start", {
+                                  pct: Math.round(
+                                    (boot.promptCache.cachedTokens /
+                                      boot.promptCache.inputTokens) *
+                                      100
+                                  ),
+                                  total: boot.promptCache.inputTokens.toLocaleString(),
+                                })
+                              : tx("no requests since server start")
+                          }`
+                        : tx("Restart server to load prompt cache status")}
+                    </dd>
+                    <dt>{tx("Tool budget")}</dt>
+                    <dd>
+                      {!boot?.toolBudget
+                        ? tx("Restart server to load tool budget status")
+                        : boot.toolBudget.mode === "fixed" || !opts.adaptiveBudget
+                        ? `${tx("Fixed · {rounds} rounds / {calls} calls", {
+                            rounds: boot.toolBudget.fixedRounds,
+                            calls: boot.toolBudget.fixedCalls,
+                          })}${
+                            boot.toolBudget.mode === "adaptive"
+                              ? " · " + tx("adaptive budget is off in this browser")
+                              : ""
+                          }`
+                        : `${tx("Adaptive (local Python sandbox)")}${
+                            boot.toolBudget.last
+                              ? " · " +
+                                tx("last reply {tier}: {rounds} rounds / {calls} calls", {
+                                  tier: boot.toolBudget.last.tier,
+                                  rounds: boot.toolBudget.last.rounds,
+                                  calls: boot.toolBudget.last.calls,
+                                })
+                              : ""
+                          }`}
+                    </dd>
+                    <dt>{tx("Conversation state")}</dt>
                     <dd>
                       {boot?.responsesStateMode === "stateless"
-                        ? "Local history replay"
-                        : "Provider response chain"}
+                        ? tx("Local history replay")
+                        : tx("Provider response chain")}
                     </dd>
-                    <dt>Internet Research (DeepSeek Search API)</dt>
+                    <dt>{tx("Internet Research (DeepSeek Search API)")}</dt>
                     <dd className="backend-search-row">
                       <span>
                         {boot?.searchPlugin?.configured
                           ? `Configured (${boot.searchPlugin.maskedKey} · ${boot.searchPlugin.source}) · ${boot.searchPlugin.baseURL}`
-                          : "Not configured"}
+                          : tx("Not configured")}
                       </span>
                       <button
                         type="button"
@@ -2511,12 +3078,12 @@ export function App() {
                         }}
                       >
                         <KeyRound size={13} />
-                        Configure
+                        {tx("Configure")}
                       </button>
                     </dd>
                     {current && (
                       <>
-                        <dt>Current conversation</dt>
+                        <dt>{tx("Current conversation")}</dt>
                         <dd>{current.backend}</dd>
                       </>
                     )}
@@ -2526,15 +3093,12 @@ export function App() {
                   </p>
                   <p className="muted">
                     {boot?.codeExecutor === "docker"
-                      ? "Code interpreter runs Python in an isolated local Docker container with networking disabled. Uploads stay on this server and persist within a session."
-                      : "Code interpreter runs Python in the OpenAI-hosted Responses sandbox."}{" "}
-                    Plugins are rebuilt local tools called through modern
-                    function calling; the original plugin platform is not used.
+                      ? tx("Code interpreter runs Python in an isolated local Docker container with networking disabled. Uploads stay on this server and persist within a session.")
+                      : tx("Code interpreter runs Python in the OpenAI-hosted Responses sandbox.")}{" "}
+                    {tx("Plugins are rebuilt local tools called through modern function calling; the original plugin platform is not used.")}
                   </p>
                   <p className="muted">
-                    Set OPENAI_API_KEY and model mappings in the server’s .env
-                    file. Keys never enter this page. Historical GPT-3.5 / GPT-4
-                    weights and the old plugin platform are not used.
+                    {tx("Set OPENAI_API_KEY and model mappings in the server’s .env file. Keys never enter this page. Historical GPT-3.5 / GPT-4 weights and the old plugin platform are not used.")}
                   </p>
                 </>
               )}
@@ -2543,82 +3107,19 @@ export function App() {
         </Modal>
       )}
       {ciOpen && (
-        <Modal title="Custom instructions" onClose={() => setCiOpen(false)}>
-          <form
-            className="ci-body"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveCustomInstructions(ciDraft);
-            }}
-          >
-            <p className="muted">
-              Custom instructions allow you to share anything you’d like ChatGPT
-              to consider in its response. Your instructions will be added to
-              new conversations going forward.
-            </p>
-            <label className="ci-field">
-              <span>
-                What would you like ChatGPT to know about you to provide better
-                responses?
-              </span>
-              <textarea
-                rows={4}
-                maxLength={1500}
-                value={ciDraft.about}
-                onChange={(e) =>
-                  setCiDraft((d) => ({ ...d, about: e.target.value }))
-                }
-                placeholder="Where are you based? What do you do for work? What are your hobbies and interests?"
-              />
-              <small>{ciDraft.about.length}/1500</small>
-            </label>
-            <label className="ci-field">
-              <span>How would you like ChatGPT to respond?</span>
-              <textarea
-                rows={4}
-                maxLength={1500}
-                value={ciDraft.response}
-                onChange={(e) =>
-                  setCiDraft((d) => ({ ...d, response: e.target.value }))
-                }
-                placeholder="How formal or casual should ChatGPT be? How long or short should responses generally be?"
-              />
-              <small>{ciDraft.response.length}/1500</small>
-            </label>
-            <div className="ci-footer">
-              <label className="ci-toggle-label">
-                <span>Enable for new chats</span>
-                <button
-                  type="button"
-                  className={"toggle " + (ciDraft.enabled ? "on" : "")}
-                  role="switch"
-                  aria-checked={ciDraft.enabled}
-                  onClick={() =>
-                    setCiDraft((d) => ({ ...d, enabled: !d.enabled }))
-                  }
-                >
-                  <span />
-                </button>
-              </label>
-              <div className="ci-buttons">
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => setCiOpen(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="primary">
-                  Save
-                </button>
-              </div>
-            </div>
-          </form>
-        </Modal>
+        <CustomInstructionsModal
+          initial={ciDraft}
+          onSave={saveCustomInstructions}
+          onClose={() => setCiOpen(false)}
+          onLearnMore={() => {
+            setCiOpen(false);
+            setInfoPage("help");
+          }}
+        />
       )}
       {shortcutsOpen && (
         <Modal
-          title="Keyboard shortcuts"
+          title={tx("Keyboard shortcuts")}
           onClose={() => setShortcutsOpen(false)}
         >
           <div className="shortcuts-grid">
@@ -2633,7 +3134,7 @@ export function App() {
               { label: "Show shortcuts", keys: ["⌘", "/"] },
             ].map((item) => (
               <div className="shortcut-row" key={item.label}>
-                <span>{item.label}</span>
+                <span>{tx(item.label)}</span>
                 <span className="keycaps">
                   {item.keys.map((k) => (
                     <kbd key={k}>{k}</kbd>
@@ -2645,12 +3146,10 @@ export function App() {
         </Modal>
       )}
       {store && (
-        <Modal title="Plugin store" onClose={() => setStore(false)} wide>
+        <Modal title={tx("Plugin store")} onClose={() => setStore(false)} wide>
           <div className="store-body">
             <p className="store-disclaimer">
-              Summer 2023-style plugin ecosystem rebuilt on modern function
-              calling. Install plugins below, then enable up to 3 per Plugins
-              chat.
+              {tx("Summer 2023-style plugin ecosystem rebuilt on modern function calling. Install plugins below, then enable up to 3 per Plugins chat.")}
             </p>
             <div className="store-toolbar">
               <div className="store-tabs">
@@ -2661,7 +3160,7 @@ export function App() {
                     className={storeTab === t ? "selected" : ""}
                     onClick={() => setStoreTab(t)}
                   >
-                    {t}
+                    {tx(t)}
                     {t === "Installed" && installed.length > 0
                       ? ` (${installed.length})`
                       : ""}
@@ -2669,19 +3168,21 @@ export function App() {
                 ))}
               </div>
               <input
-                aria-label="Search plugins"
-                placeholder="Search plugins"
+                aria-label={tx("Search plugins")}
+                placeholder={tx("Search plugins")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="store-categories" aria-label="Plugin categories">
+            <div className="store-categories" aria-label={tx("Plugin categories")}>
               {[
                 "All",
                 "Web",
                 "Science",
                 "Research",
+                "Creative",
                 "Finance",
+                "Travel",
                 "Productivity",
                 "Utilities",
               ].map((cat) => (
@@ -2691,35 +3192,23 @@ export function App() {
                   className={storeCategory === cat ? "selected" : ""}
                   onClick={() => setStoreCategory(cat)}
                 >
-                  {cat}
+                  {tx(cat)}
                 </button>
               ))}
             </div>
+            {storeMatchCount === 0 && (
+              <div className="store-empty" role="status">
+                <Search size={20} aria-hidden="true" />
+                <span>{tx("Try a different query or category")}</span>
+              </div>
+            )}
             <div className="plugin-grid">
               {boot?.plugins
-                .filter((p) => {
-                  if (storeTab === "Installed" && !installed.includes(p.id))
-                    return false;
-                  if (storeTab === "Popular" && !p.tags.includes("popular"))
-                    return false;
-                  if (storeTab === "New" && !p.tags.includes("new"))
-                    return false;
-                  if (storeCategory !== "All" && p.category !== storeCategory)
-                    return false;
-                  const q = search.trim().toLowerCase();
-                  if (!q) return true;
-                  return (
-                    p.name +
-                    " " +
-                    p.description +
-                    " " +
-                    p.category +
-                    " " +
-                    p.author
-                  )
-                    .toLowerCase()
-                    .includes(q);
-                })
+                .filter(storeMatches)
+                .filter(
+                  (_, i) =>
+                    i >= storePageSafe * 8 && i < storePageSafe * 8 + 8
+                )
                 .map((p) => {
                   const isInstalled = installed.includes(p.id);
                   const isSearch = p.id === "internet_research";
@@ -2738,26 +3227,68 @@ export function App() {
                               onClick={openSearchKeyModal}
                             >
                               <KeyRound size={13} />
-                              API Key
+                              {tx("API Key")}
                             </button>
                           )}
                           <button
                             type="button"
                             className={isInstalled ? "secondary" : "primary"}
-                            disabled={busy}
-                            onClick={() => toggleInstallPlugin(p.id)}
+                            disabled={busy || Boolean(pluginPending[p.id])}
+                            onClick={() => void toggleInstallPlugin(p.id)}
                           >
-                            {isInstalled ? "Uninstall" : "Install"}
+                            {pluginPending[p.id] === "installing"
+                              ? tx("Installing")
+                              : pluginPending[p.id] === "uninstalling"
+                              ? tx("Uninstalling")
+                              : isInstalled
+                              ? tx("Uninstall")
+                              : tx("Install")}
                           </button>
                         </div>
                       </div>
                       <div className="plugin-title-row">
                         <h3>{p.name}</h3>
-                        <span className="plugin-cat-tag">{p.category}</span>
+                        <span className="plugin-cat-tag">{tx(p.category)}</span>
                       </div>
-                      <p>{p.description}</p>
+                      <p>{tx(p.description)}</p>
                       <div className="plugin-card-foot">
-                        <small>{p.author}</small>
+                        <span className="plugin-dev">
+                          <button
+                            type="button"
+                            className="plugin-dev-link"
+                            aria-expanded={devInfoFor === p.id}
+                            onClick={() =>
+                              setDevInfoFor((v) => (v === p.id ? null : p.id))
+                            }
+                          >
+                            {tx("Developer info")}
+                          </button>
+                          {devInfoFor === p.id && (
+                            <span className="plugin-dev-pop" role="dialog" aria-label={tx("Developer info")}>
+                              <strong>{p.developer.name}</strong>
+                              <span>{tx(p.developer.data)}</span>
+                              {(p.developer.website || p.developer.terms || p.developer.privacy) && (
+                                <span className="plugin-dev-links">
+                                  {p.developer.website && (
+                                    <a href={p.developer.website} target="_blank" rel="noreferrer">
+                                      {tx("Website")}
+                                    </a>
+                                  )}
+                                  {p.developer.terms && (
+                                    <a href={p.developer.terms} target="_blank" rel="noreferrer">
+                                      {tx("Terms of use")}
+                                    </a>
+                                  )}
+                                  {p.developer.privacy && (
+                                    <a href={p.developer.privacy} target="_blank" rel="noreferrer">
+                                      {tx("Privacy policy")}
+                                    </a>
+                                  )}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </span>
                         {isSearch && (
                           <span
                             className={
@@ -2767,7 +3298,7 @@ export function App() {
                           >
                             {keyReady
                               ? `Key ${boot?.searchPlugin?.maskedKey || "set"}`
-                              : "API key required"}
+                              : tx("API key required")}
                           </span>
                         )}
                       </div>
@@ -2775,17 +3306,394 @@ export function App() {
                   );
                 })}
             </div>
+            {(
+              <div className="store-footer">
+                <div className="store-pager" aria-label={tx("Plugin pages")}>
+                  <button
+                    type="button"
+                    className="secondary compact-btn"
+                    disabled={storePageSafe === 0}
+                    aria-label={tx("Previous page")}
+                    onClick={() => setStorePage(storePageSafe - 1)}
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  {Array.from({ length: storePages }, (_, i) => (
+                    <button
+                      type="button"
+                      key={i}
+                      className={
+                        "compact-btn " +
+                        (i === storePageSafe ? "selected" : "secondary")
+                      }
+                      onClick={() => setStorePage(i)}
+                    >
+                      {i + 1}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="secondary compact-btn"
+                    disabled={storePageSafe >= storePages - 1}
+                    aria-label={tx("Next page")}
+                    onClick={() => setStorePage(storePageSafe + 1)}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+                <div className="store-links">
+                  <button type="button" onClick={() => setInfoPage("about-plugins")}>
+                    {tx("About plugins")}
+                  </button>
+                  <button type="button" onClick={() => setInfoPage("develop-plugin")}>
+                    {tx("Develop your own plugin")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnverifiedDomain("");
+                      setUnverifiedChecked(false);
+                      setUnverifiedOpen(true);
+                    }}
+                  >
+                    {tx("Install an unverified plugin")}
+                  </button>
+                </div>
+              </div>
+            )}
             <p className="muted store-foot-note">
-              Up to 3 installed plugins can be enabled simultaneously for each
-              new Plugins conversation. Existing conversations retain their
-              active plugins.
+              {tx("Up to 3 installed plugins can be enabled simultaneously for each new Plugins conversation. Existing conversations retain their active plugins.")}
             </p>
           </div>
         </Modal>
       )}
+      {store && storeDisclaimer && (
+        <Modal
+          title={tx("About plugins")}
+          className="store-disclaimer-modal"
+          onClose={() => {
+            localStorage.setItem("revival-plugin-store-disclaimer", "1");
+            setStoreDisclaimer(false);
+          }}
+        >
+          <div className="store-disclaimer-body">
+            <p>
+              {tx("Plugins are powered by third party applications that are not controlled by OpenAI. Be sure you trust a plugin before installation.")}
+            </p>
+            <p>
+              {tx("Plugins connect ChatGPT to external apps. If you enable a plugin, ChatGPT may send your conversation, Custom Instructions, and the country or state you're in to the plugin.")}
+            </p>
+            <p>
+              {tx("ChatGPT automatically chooses when to use plugins during a conversation, depending on the plugins you've enabled.")}
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setInfoPage("about-plugins")}
+              >
+                {tx("About plugins")}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  localStorage.setItem("revival-plugin-store-disclaimer", "1");
+                  setStoreDisclaimer(false);
+                }}
+              >
+                {tx("OK")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {infoPage && (
+        <Modal
+          title={tx(
+            {
+              help: "Help & FAQ",
+              releases: "Release notes",
+              terms: "Terms of use",
+              privacy: "Privacy policy",
+              "about-plugins": "About plugins",
+              "develop-plugin": "Develop your own plugin",
+            }[infoPage]
+          )
+          }
+          onClose={() => {
+            setInfoPage(null);
+            if (location.search.includes("info="))
+              history.replaceState(null, "", location.pathname);
+          }}
+        >
+          <div className="info-page">
+            {infoPage === "help" && (
+              <>
+                <h3>{tx("Getting started")}</h3>
+                <p>
+                  {tx(
+                    "Pick GPT-3.5 or GPT-4 above the conversation. Hover GPT-4 to choose Default, {name} or Plugins. Beta modes are switched on in Settings → Beta features.",
+                    { name: tx(ciName(opts.uiVersion)) }
+                  )}
+                </p>
+                <h3>{ciName(opts.uiVersion)}</h3>
+                <p>
+                  {tx("Attach up to 10 files with the file button or drag and drop. Python runs in a sandbox on this server; expand “Show work” to see the code and its output. Files are kept for a limited time and the Python session restarts after it has been idle.")}
+                </p>
+                <h3>{tx("Keyboard shortcuts")}</h3>
+                <p>{tx("Press ⌘/ (Ctrl / on Windows) to see every shortcut.")}</p>
+                <h3>{tx("Something went wrong?")}</h3>
+                <p>
+                  {tx("Open Settings → Backend to see which models are configured and whether the Python sandbox is running. Regenerate retries the last reply.")}
+                </p>
+                <p className="muted">
+                  {tx("This is a local help page for the revival project. It is not OpenAI’s help center.")}
+                </p>
+              </>
+            )}
+            {infoPage === "releases" && (
+              <>
+                <h3>{tx("ChatGPT in 2023 (as reconstructed here)")}</h3>
+                <ul>
+                  <li><strong>{tx("Apr 25")}</strong>{" "}{tx("· Chat history & training switch")}</li>
+                  <li><strong>{tx("May")}</strong>{" "}{tx("· Shared links")}</li>
+                  <li><strong>{tx("Jul 6")}</strong>{" "}{tx("· Code Interpreter for all Plus users (Beta)")}</li>
+                  <li><strong>{tx("Jul 20")}</strong>{" "}{tx("· Custom instructions (Plus Beta)")}</li>
+                  <li>
+                    <strong>{tx("Aug 3")}</strong>{" "}{tx("· Prompt examples, suggested replies, GPT-4 by default, multiple file uploads, staying logged in longer, keyboard shortcuts")}
+                  </li>
+                  <li><strong>{tx("Aug 10")}</strong>{" "}{tx("· Custom instructions for Free users")}</li>
+                  <li><strong>{tx("Late Aug")}</strong>{" "}{tx("· Code Interpreter renamed Advanced Data Analysis")}</li>
+                </ul>
+                <h3>{tx("This project")}</h3>
+                <ul>
+                  <li>{tx("Phase A–C · August 2023 GPT-4 Code Interpreter interface")}</li>
+                  <li>{tx("Phase D · Error messages, sandbox status, GPT-4 cap, longer sessions")}</li>
+                  <li>{tx("Phase E · Suggested replies, history-off mode, MIT license")}</li>
+                  <li>{tx("Optional features · Settings → Optional features")}</li>
+                </ul>
+              </>
+            )}
+            {infoPage === "terms" && (
+              <>
+                <p>
+                  {tx("ChatGPT August 2023 Revival is an independent, non-official reconstruction. It is not affiliated with or endorsed by OpenAI.")}
+                </p>
+                <p>
+                  {tx("The project’s own code is released under the MIT License (see LICENSE). The assistant avatars, the captured 2023 system prompt and third-party packages are not covered by it; see THIRD_PARTY_NOTICES.md and ACKNOWLEDGEMENTS.md.")}
+                </p>
+                <p>
+                  {tx("Messages and uploads are stored on this server and sent to the model provider configured by its operator. Do not enter real OpenAI credentials.")}
+                </p>
+              </>
+            )}
+            {infoPage === "privacy" && (
+              <>
+                <p>
+                  {tx("Conversations are stored on this server, isolated by your account or browser session.")}
+                </p>
+                <p>
+                  {tx(
+                    "Session access expires {date}. Clearing browser cookies loses access. Files are kept for 24 hours by default. Model requests and uploads are sent to the configured provider.",
+                    { date: boot ? formatDate(boot.sessionExpires) : "" }
+                  )}
+                </p>
+                <p>
+                  {tx("When Chat history & training is off, new chats stay out of the sidebar, stop working after 6 hours of inactivity and are deleted from this server within 30 days. This project never trains models on your chats.")}
+                </p>
+                <p className="muted">
+                  {tx("This is a local page for the revival project. It is not OpenAI’s privacy policy.")}
+                </p>
+              </>
+            )}
+            {infoPage === "about-plugins" && (
+              <>
+                <p>
+                  {tx("Plugins let GPT-4 call outside tools. Install plugins from the store, then enable up to 3 for each new Plugins chat.")}
+                </p>
+                <p>
+                  {tx("In this project every plugin is built in and runs through modern function calling on the server. Plugins that reach the internet only work when their API key is configured.")}
+                </p>
+              </>
+            )}
+            {infoPage === "develop-plugin" && (
+              <>
+                <p>
+                  {tx("In 2023 a plugin was a web API described by an ai-plugin.json manifest and an OpenAPI file.")}
+                </p>
+                <p>
+                  {tx("Here, plugins are defined in the server code: add a tool definition and its handler next to the built-in plugins (see docs/implementation.md, “Plugins”), then restart the server.")}
+                </p>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+      {unverifiedOpen && (
+        <Modal
+          title={tx("Install an unverified plugin")}
+          onClose={() => setUnverifiedOpen(false)}
+        >
+          <form
+            className="ci-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setUnverifiedChecked(true);
+            }}
+          >
+            <p>{tx("Enter the website domain of the plugin you want to install.")}</p>
+            <input
+              aria-label={tx("Plugin domain")}
+              placeholder={tx("example.com")}
+              value={unverifiedDomain}
+              onChange={(e) => {
+                setUnverifiedDomain(e.target.value);
+                setUnverifiedChecked(false);
+              }}
+            />
+            {unverifiedChecked && (
+              <p className="muted" role="status">
+                {tx(
+                  "This project supports built-in plugins only, so {domain} was not contacted and nothing was installed.",
+                  { domain: unverifiedDomain.trim() || tx("that domain") }
+                )}
+              </p>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setUnverifiedOpen(false)}
+              >
+                {tx("Cancel")}
+              </button>
+              <button
+                type="submit"
+                className="primary"
+                disabled={!unverifiedDomain.trim()}
+              >
+                {tx("Find manifest file")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {exportConfirm && (
+        <Modal title={tx("Request data export - are you sure?")} onClose={() => setExportConfirm(false)}>
+          <div className="ci-body">
+            <ul className="export-list">
+              <li>{tx("Your account details and chats will be included in the export.")}</li>
+              <li>
+                {tx("The file contains chat.html, conversations.json, message_feedback.json, model_comparisons.json, shared_conversations.json and user.json.")}
+              </li>
+              <li>
+                {tx("Locally the .zip downloads right away instead of being emailed.")}
+              </li>
+            </ul>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setExportConfirm(false)}
+              >
+                {tx("Cancel")}
+              </button>
+              <a
+                className="primary button-link"
+                href="/api/export?format=zip"
+                onClick={() => setExportConfirm(false)}
+              >
+                {tx("Confirm export")}
+              </a>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {deleteAccountOpen && (
+        <Modal
+          title={tx("Delete account - are you sure?")}
+          onClose={() => !deletingAccount && setDeleteAccountOpen(false)}
+        >
+          {/* August 2023 bundle: warnings, then either the confirmation
+              inputs (login within 10 minutes) or "Refresh login". */}
+          <form
+            className="ci-body delete-account-body"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void deleteAccount();
+            }}
+          >
+            <ul className="export-list">
+              <li>{tx("Deleting your account is permanent and cannot be undone.")}</li>
+              <li>{tx("You can sign up again with the same email afterwards.")}</li>
+              <li>
+                {tx("All your data on this server, including profile, conversations, files, shared links and invoices, will be removed.")}
+              </li>
+            </ul>
+            {loginIsRecent ? (
+              <>
+                <label className="field-label">
+                  {tx("Please type your account email.")}
+                  <input
+                    aria-label={tx("Account email")}
+                    autoComplete="off"
+                    placeholder={user?.email}
+                    value={deleteEmail}
+                    onChange={(e) => setDeleteEmail(e.target.value)}
+                  />
+                </label>
+                <label className="field-label">
+                  {tx("To proceed, type “DELETE” in the input field below.")}
+                  <input
+                    aria-label={tx("Type DELETE to confirm")}
+                    autoComplete="off"
+                    value={deleteWord}
+                    onChange={(e) => setDeleteWord(e.target.value)}
+                  />
+                </label>
+                {deleteAccountError && (
+                  <p className="form-error" role="alert">
+                    {deleteAccountError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  className={"wide-button " + (deleteReady ? "danger" : "locked")}
+                  disabled={deletingAccount || !deleteReady}
+                >
+                  {deleteReady ? <Trash2 size={15} /> : <Lock size={15} />}
+                  {deletingAccount
+                    ? tx("Deleting…")
+                    : deleteReady
+                      ? tx("Permanently delete my account")
+                      : tx("Locked")}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="muted small-print">
+                  {tx("You may only delete your account if you have logged in within the last 10 minutes. Please log in again, then return here to continue.")}
+                </p>
+                <button
+                  type="button"
+                  className="primary wide-button"
+                  onClick={() => {
+                    setDeleteAccountOpen(false);
+                    setSettings(false);
+                    void handleAccountLogout();
+                  }}
+                >
+                  {tx("Refresh login")}
+                </button>
+              </>
+            )}
+          </form>
+        </Modal>
+      )}
       {searchKeyOpen && (
         <Modal
-          title="Internet Research · DeepSeek Search API"
+          title={tx("Internet Research · DeepSeek Search API")}
           onClose={() => setSearchKeyOpen(false)}
         >
           <form
@@ -2796,13 +3704,11 @@ export function App() {
             }}
           >
             <p className="muted">
-              Powered by DeepSeek’s native Search &amp; Fetch APIs (
-              <code>/v1/tools/search</code> &amp; <code>/v1/tools/fetch</code>).
-              Your API key is saved only on this local server for your browser
-              session and is never returned to the browser in plaintext.
+              {tx("Powered by DeepSeek’s native Search & Fetch APIs (")}
+              <code>/v1/tools/search</code> &amp; <code>/v1/tools/fetch</code>{tx("). Your API key is saved only on this local server for your browser session and is never returned to the browser in plaintext.")}
             </p>
             <label className="ci-field">
-              <span>DeepSeek API Key</span>
+              <span>{tx("DeepSeek API Key")}</span>
               <input
                 type="password"
                 autoFocus
@@ -2812,17 +3718,17 @@ export function App() {
                 placeholder={
                   boot?.searchPlugin?.configured
                     ? `Currently configured (${boot.searchPlugin.maskedKey}) — enter a new key to replace`
-                    : "sk-..."
+                    : tx("sk-...")
                 }
               />
             </label>
             <label className="ci-field">
-              <span>API Base URL</span>
+              <span>{tx("API Base URL")}</span>
               <input
                 type="url"
                 value={searchBaseInput}
                 onChange={(e) => setSearchBaseInput(e.target.value)}
-                placeholder="https://api.deepseek.com"
+                placeholder={tx("https://api.deepseek.com")}
               />
             </label>
             {searchTestMsg && (
@@ -2843,7 +3749,7 @@ export function App() {
                   disabled={searchTesting}
                   onClick={() => void testSearchConnection()}
                 >
-                  {searchTesting ? "Testing…" : "Test connection"}
+                  {searchTesting ? tx("Testing…") : tx("Test connection")}
                 </button>
                 {boot?.searchPlugin?.source === "session" && (
                   <button
@@ -2851,7 +3757,7 @@ export function App() {
                     className="secondary"
                     onClick={() => void clearSearchConfig()}
                   >
-                    Clear key
+                    {tx("Clear key")}
                   </button>
                 )}
               </div>
@@ -2861,10 +3767,10 @@ export function App() {
                   className="secondary"
                   onClick={() => setSearchKeyOpen(false)}
                 >
-                  Cancel
+                  {tx("Cancel")}
                 </button>
                 <button type="submit" className="primary">
-                  Save &amp; Enable
+                  {tx("Save & Enable")}
                 </button>
               </div>
             </div>
@@ -2873,13 +3779,13 @@ export function App() {
       )}
       {confirmDeleteCurrent && current && (
         <Modal
-          title="Delete chat?"
+          title={tx("Delete chat?")}
           onClose={() => setConfirmDeleteCurrent(false)}
         >
           <div className="confirm-body">
             <p>
-              This will delete <strong>{current.title}</strong>
-              {/[.!?。！？]$/.test(current.title) ? "" : "."}
+              {tx("This will delete {title}", { title: current.title })}
+              {/[.!?。！？]$/.test(current.title) ? "" : tx(".")}
             </p>
             <div className="edit-actions">
               <button
@@ -2887,7 +3793,7 @@ export function App() {
                 className="secondary"
                 onClick={() => setConfirmDeleteCurrent(false)}
               >
-                Cancel
+                {tx("Cancel")}
               </button>
               <button
                 type="button"
@@ -2897,7 +3803,7 @@ export function App() {
                   void deleteSingleChat(current.id);
                 }}
               >
-                Delete
+                {tx("Delete")}
               </button>
             </div>
           </div>
@@ -2905,28 +3811,24 @@ export function App() {
       )}
       {confirmDeleteAll && (
         <Modal
-          title="Clear all conversations?"
+          title={tx("Clear your conversation history - are you sure?")}
           onClose={() => setConfirmDeleteAll(false)}
         >
           <div className="confirm-body">
-            <p>This deletes this browser session’s chats and files.</p>
-            <p className="muted">
-              This cannot be undone. Provider cleanup retries in the background.
-            </p>
             <div className="edit-actions">
               <button
                 type="button"
                 className="secondary"
                 onClick={() => setConfirmDeleteAll(false)}
               >
-                Cancel
+                {tx("Cancel")}
               </button>
               <button
                 type="button"
                 className="danger"
                 onClick={() => void deleteAllChats()}
               >
-                Delete
+                {tx("Confirm deletion")}
               </button>
             </div>
           </div>
@@ -2967,7 +3869,7 @@ export function App() {
             setModel("gpt4");
             setMode(betaCode ? "code" : "default");
             setNotice(
-              "Welcome to ChatGPT Plus! GPT-4, Code Interpreter, and Plugins are now unlocked."
+              tx("Welcome to ChatGPT Plus! GPT-4, Code Interpreter, and Plugins are now unlocked.")
             );
           }}
         />
@@ -2975,54 +3877,156 @@ export function App() {
       {shareOpen && (
         <ShareModal
           chatId={shareOpen}
+          userName={user?.name}
           onClose={() => setShareOpen(null)}
           onCopied={() =>
-            pushToast("Copied shared conversation URL to clipboard!")
+            pushToast(tx("Copied shared conversation URL to clipboard!"))
           }
         />
       )}
       {sharedLinksOpen && (
-        <Modal title="Shared Links" onClose={() => setSharedLinksOpen(false)}>
+        <Modal title={tx("Shared Links")} onClose={() => setSharedLinksOpen(false)}>
           <div className="confirm-body">
             {sharedLinks.length === 0 ? (
-              <p className="muted">You have no shared links.</p>
+              <p className="muted">{tx("You have no shared links.")}</p>
             ) : (
-              <div className="share-link-list">
-                {sharedLinks.map((l) => (
-                  <div className="share-link-row" key={l.id}>
-                    <Link2 size={15} />
-                    <a href={"/share/" + l.id} target="_blank" rel="noreferrer">
-                      {l.title}
-                    </a>
-                    <small>{new Date(l.created).toLocaleDateString()}</small>
-                    <IconButton
-                      label="View source chat"
-                      onClick={() => {
-                        const c = chats.find((x) => x.id === l.chatId);
-                        if (c) {
-                          setSharedLinksOpen(false);
-                          void switchChat(c);
-                        }
-                      }}
-                    >
-                      <ExternalLink size={14} />
-                    </IconButton>
-                    <IconButton
-                      label="Delete shared link"
-                      onClick={() => void deleteSharedLink(l.id)}
-                    >
-                      <Trash2 size={14} />
-                    </IconButton>
-                  </div>
-                ))}
-              </div>
+              <table className="share-link-table">
+                <thead>
+                  <tr>
+                    <th>{tx("Name")}</th>
+                    <th>{tx("Date shared")}</th>
+                    <th className="share-link-menu-cell">
+                      <IconButton
+                        label={tx("More")}
+                        onClick={() => setSharedMenu((v) => !v)}
+                      >
+                        <MoreHorizontal size={16} />
+                      </IconButton>
+                      {sharedMenu && (
+                        <div className="share-link-menu" role="menu">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="danger-text"
+                            onClick={() => {
+                              setSharedMenu(false);
+                              if (
+                                confirm(
+                                  tx("Are you sure you want to delete all your shared links?")
+                                )
+                              )
+                                void deleteAllSharedLinks();
+                            }}
+                          >
+                            <Trash2 size={14} />
+                            {tx("Delete all shared links")}
+                          </button>
+                        </div>
+                      )}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sharedLinks.map((l) => (
+                    <tr key={l.id}>
+                      <td>
+                        <a href={"/share/" + l.id} target="_blank" rel="noreferrer">
+                          <Link2 size={15} />
+                          {l.title}
+                        </a>
+                      </td>
+                      <td>
+                        {formatDate(l.created, {
+                          month: "long",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </td>
+                      <td className="share-link-actions">
+                        <IconButton
+                          label={tx("View source chat")}
+                          onClick={() => {
+                            const c = chats.find((x) => x.id === l.chatId);
+                            if (c) {
+                              setSharedLinksOpen(false);
+                              void switchChat(c);
+                            }
+                          }}
+                        >
+                          <MessageSquare size={14} />
+                        </IconButton>
+                        <IconButton
+                          label={tx("Delete shared link")}
+                          onClick={() => void deleteSharedLink(l.id)}
+                        >
+                          <Trash2 size={14} />
+                        </IconButton>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </div>
         </Modal>
       )}
-      {feedbackDraft && (
+      {feedbackDraft?.stage === "compare" && current?.mapping && (
         <Modal
-          title="Provide additional feedback"
+          wide
+          title={tx("Pick the best answer to improve the model")}
+          onClose={() => setFeedbackDraft(null)}
+        >
+          <div className="compare-body">
+            <p className="muted">
+              {tx("The conversation will continue with the answer you choose.")}
+            </p>
+            <div className="compare-columns">
+              {(
+                [
+                  ["original", "Original Answer", "Original answer is better", feedbackDraft.originalId],
+                  ["new", "New Answer", "New answer is better", feedbackDraft.messageId],
+                ] as const
+              ).map(([choice, label, button, id]) => {
+                const m = id ? current.mapping?.[id]?.message : undefined;
+                return (
+                  <div className="compare-column" key={choice}>
+                    <h3>{tx(label)}</h3>
+                    <div className="compare-answer">
+                      {m ? <Markdown text={m.text} artifacts={m.artifacts} /> : null}
+                    </div>
+                    <button
+                      type="button"
+                      className="secondary dark-button"
+                      onClick={() => void pickBestAnswer(choice)}
+                    >
+                      {tx(button)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="compare-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void pickBestAnswer("same")}
+              >
+                {tx("Neither answer is better")}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void pickBestAnswer("skip")}
+              >
+                {tx("Skip this step")}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {feedbackDraft && feedbackDraft.stage !== "compare" && (
+        <Modal
+          title={tx("Provide additional feedback")}
           onClose={() => setFeedbackDraft(null)}
         >
           <form
@@ -3034,13 +4038,13 @@ export function App() {
           >
             <textarea
               autoFocus
-              aria-label="Additional feedback"
+              aria-label={tx("Additional feedback")}
               maxLength={2000}
               value={feedbackDraft.text}
               placeholder={
                 feedbackDraft.value === "down"
-                  ? "What was the issue with the response? How could it be improved?"
-                  : "What do you like about the response?"
+                  ? tx("What was the issue with the response? How could it be improved?")
+                  : tx("What do you like about the response?")
               }
               onChange={(e) =>
                 setFeedbackDraft((d) => (d ? { ...d, text: e.target.value } : d))
@@ -3072,22 +4076,75 @@ export function App() {
                         )
                       }
                     />
-                    {label}
+                    {tx(label)}
                   </label>
                 ))}
               </div>
             )}
             <div className="feedback-actions">
               <button type="submit" className="primary">
-                Submit feedback
+                {tx("Submit feedback")}
               </button>
             </div>
           </form>
         </Modal>
       )}
+      {user && onboardingFor === user.id && (
+        <Modal
+          title="ChatGPT"
+          className="onboarding-modal"
+          onClose={() => {}}
+        >
+          {/* August 2023 personal onboarding: "Tips for getting started". */}
+          <div className="onboarding-body">
+            <p className="onboarding-sub">{tx("Tips for getting started")}</p>
+            <div className="onboarding-item">
+              <MessageCircle size={18} />
+              <div>
+                <h3>{tx("Ask away")}</h3>
+                <p>
+                  {tx("ChatGPT can answer questions, help you learn, write code, brainstorm together, and much more.")}
+                </p>
+              </div>
+            </div>
+            <div className="onboarding-item">
+              <ShieldAlert size={18} />
+              <div>
+                <h3>{tx("Don’t share sensitive info")}</h3>
+                <p>
+                  {tx("Chats are stored on this server and sent to the model provider its operator configured. Learn more about your choices in the")}{" "}
+                  <button
+                    type="button"
+                    className="inline-link"
+                    onClick={() => {
+                      finishOnboarding();
+                      setInfoPage("privacy");
+                    }}
+                  >
+                    {tx("Privacy policy")}
+                  </button>
+                  .
+                </p>
+              </div>
+            </div>
+            <div className="onboarding-item">
+              <CircleAlert size={18} />
+              <div>
+                <h3>{tx("Check your facts")}</h3>
+                <p>
+                  {tx("While we have safeguards, ChatGPT may give you inaccurate information. It’s not intended to give advice.")}
+                </p>
+              </div>
+            </div>
+            <button type="button" className="primary wide-button" onClick={finishOnboarding}>
+              {tx("Okay, let’s go")}
+            </button>
+          </div>
+        </Modal>
+      )}
       <ToastViewport toasts={toasts} />
       {boot?.requiresLogin && (
-        <Modal title="Private revival" onClose={() => {}}>
+        <Modal title={tx("Private revival")} onClose={() => {}}>
           <form
             className="confirm-body"
             onSubmit={(e) => {
@@ -3103,21 +4160,20 @@ export function App() {
                 .catch((e) => setError(e.message));
             }}
           >
-            <p>Enter the private access password for this server.</p>
+            <p>{tx("Enter the private access password for this server.")}</p>
             <input
               autoFocus
               type="password"
               autoComplete="current-password"
-              aria-label="Private access password"
+              aria-label={tx("Private access password")}
               value={login}
               onChange={(e) => setLogin(e.target.value)}
             />
             <p className="muted">
-              Do not enter OpenAI credentials. This is an unofficial local
-              application.
+              {tx("Do not enter OpenAI credentials. This is an unofficial local application.")}
             </p>
             <button type="submit" className="primary">
-              Continue
+              {tx("Continue")}
             </button>
             {error && <p role="alert">{error}</p>}
           </form>

@@ -372,8 +372,96 @@ AI 标题加逐字动画 → Header 去吸顶 → 点踩反馈弹窗与“更好
 | G3 Chat history & training | Settings → Data controls 的开关（按浏览器保存，与 2023 年一致）。关闭后新会话带 `ephemeral: true`：不进侧栏、不生成标题，侧栏换成 “Chat History is off for this browser.” 说明和 “Enable chat history” 按钮；这类会话 30 天后由 `cleanup()` 删除（`EPHEMERAL_RETENTION_DAYS`）。重新开启后旧的临时会话不会出现 | 集成测试：临时会话不在 `/api/chats` 中、可直接打开、未调用标题生成；浏览器实测开关、侧栏说明、重新开启后列表不含临时会话 |
 
 **取舍与未验证：**
-- Suggested replies 的外观（位置、数量、样式）凭记忆，未找到 2023 年 8 月截图；目前放在 Regenerate 上方，与提示卡同一视觉语言。
+- Suggested replies 的外观已有一手证据（2026-12-03 更新）：Dharmesh Shah 在 2023-08-03（功能上线当天）发的推文截图（https://x.com/dharmesh/status/1686959157390331904）显示，建议回复在回复下方的操作行里，与 Regenerate 同一行：左边是两张带浅色边框、小圆角的卡片，文字左对齐、可换行，没有图标；右边是 Regenerate 按钮。推文原话说追问建议显示在输出的底部。现在默认按此实现（最多 2 条，与 Regenerate 同一行，不再单独占行，避免挤压阅读区域）；可选功能"Suggested replies under the reply"改为放在对话末尾、随对话滚动。
+- 注意区分：多家媒体（VentureBeat、Analytics India Magazine）配图标为"suggested replies"，实际是新对话里输入框上方的四张 Prompt examples 卡片，不是追问建议。
 - 说明文案改写了与本地项目不符的部分：不提“用于训练模型”，改为“存储在本服务器不超过 30 天”。
 - 30 天清理只读过代码，没有做时间推进的自动化测试。
 
 测试：`npm test` 30 通过、0 失败、1 跳过；`npm run build` 通过。
+
+## 13. 可选功能（Settings → Optional features，2026-12-02）
+
+所有项都是按浏览器保存的开关（localStorage `revival-optional-features`），默认只开「Verify that code actually ran」。服务器相关的几项随每次发送请求一起提交（`options`）。
+
+| 开关 | 作用 | 位置 |
+| --- | --- | --- |
+| Verify that code actually ran（默认开） | 回答里链接了本轮没有任何代码生成的 `/mnt/data` 文件时，服务器插入提示并要求模型实际运行一次；前端把找不到的文件链接显示为删除线 +「File not found」 | `server/provider.ts`、`app/Markdown.tsx` |
+| Compact sandbox notice | 沙箱不可用提示收成一行（Details 展开命令），只在新对话显示 | `App.tsx` |
+| Interface version | August 3 / August 29：切换 Code Interpreter ↔ Advanced Data Analysis 的菜单、页眉、Beta 开关、页脚版本 | `app/options.ts` `ciName` |
+| 2023 answer style | 指令追加 2023 年中风格约束 | `STYLE_2023` |
+| 2023 context window | GPT-4 8K / GPT-3.5 4K：从本地历史重建并裁剪，回答上限 2048/1024 token | `contextLimits`、`trimToTokenBudget` |
+| 2023 GPT-4 typing speed | SSE 文本按约 12 token/s 放出，事件顺序不变；Stop 立即放完剩余 | `server/index.ts` `tokenChunks` |
+| Let the model see uploaded images（Code Interpreter 组，默认关） | 用户消息里的 PNG/JPEG/WebP/GIF 上传同时作为 `input_image`（detail high）发给模型，每次请求最多 4 张、优先最新的；先校验文件头，只声称是图片的文件不发送。有状态模式只附当前这条消息的图片，无状态网关重放历史时附最近的图片。模型或网关拒绝图片（400）时自动去掉图片重试一次，并告诉模型图片只在 /mnt/data 里。2023 年 7 月的 Code Interpreter 看不到图片，所以默认关 | `server/provider.ts` `attachUploadedImages`、`stripImageParts`；`tests/vision.test.ts` |
+| Unlimited GPT-4 messages（Usage limits 组，默认关） | GPT-4 对话跳过 `GPT4_CAP` 限额（这些消息也不计入窗口）和每个对话 200 条消息的上限；模型菜单不再显示限额句子；打开时清掉限额横幅。GPT-3.5 不受影响 | `server/index.ts` `unlimited`、`App.tsx` |
+| “Regenerate response” label / Suggested replies under the reply / Mobile menu icon | 证据不足的界面细节，做成可切换 | `App.tsx` |
+
+> 2026-12-03：August footer、Help menu items、Plugin store footer、Delete account、2023-style export 五项已有 8 月 23 日构建的证据，改为默认行为并移除开关（见 §15）。
+
+同时修正（不是开关）：页面加载时账户信息到达前模型切换器先占位，不再闪 GPT-3.5；侧边栏当前对话标题不再被三个操作图标盖住；Esc 可以关闭「?」菜单和账户菜单。
+
+## 14. 界面语言（Settings → General → Language，2026-12-02）
+
+- 选项：Auto-detect（默认，按浏览器语言选 中文 / 日本語 / English）、English、简体中文、日本語。保存在 localStorage `revival-language`，切换后立即生效，不需刷新；同时设置 `<html lang>`。
+- 实现：`app/i18n.ts` 提供 `tx(英文原文, {变量})`、`useLang()`、`formatDate()`。英文原文就是键，`app/locales/zh.ts`、`app/locales/ja.ts` 是对照表（各 517 条），缺失的键回退为英文。带变量的句子使用 `{name}`、`{n}` 等占位符。
+- 不翻译：品牌和技术名词（ChatGPT、GPT-4、Plus、Beta、API Key、STDOUT/STDERR、测试卡格式等），以及模型生成的回复内容和插件返回的数据。
+- 加新文字时：在组件里写 `tx("English text")`，再把同一键加入两个 locale 文件；没加时界面显示英文，不会报错。
+
+## 15. 边缘设置对齐 2023-08-23 构建（2026-12-03）
+
+证据：Wayback Machine 存档的 2023-08-23 ChatGPT 前端 chunk（`https://web.archive.org/web/20230823023156id_/https://chat.openai.com/_next/static/chunks/2899-4f0d4cd5f7a1ad5d.js`、`1230-6973216b61ca76c5.js` 及 08-03 / 08-23 的 `_app`），从中提取 react-intl `defaultMessage` 约 341 条，只用作文字与行为参考，没有复制官方代码。
+
+| 区域 | 改动 | 位置 |
+| --- | --- | --- |
+| 页脚 | Plus 用户不显示 “Free Research Preview.”；链接文字 “ChatGPT August 3 Version”（Aug 29 模式显示 August 29），打开 Release notes；复刻说明单独一个 “(Revival)” 按钮 | `App.tsx` |
+| 「?」菜单 | 只剩 Help & FAQ、Keyboard shortcuts；深色 175px、12px 字 | `App.tsx`、`style.css` |
+| 对话页眉 | 开启自定义指令的对话标题旁显示 ⓘ，悬停提示 “Custom instructions are on and can only be changed at the beginning of the chat.” | `CustomInstructionsInfo` |
+| Clear all chats | 标题 “Clear your conversation history - are you sure?”，按钮 Cancel / Confirm deletion | `App.tsx` |
+| Data controls | Chat history & training（含 Learn more → Privacy policy）、Shared links Manage、Export data、Delete account 四行；存储说明移到本地 Privacy policy 页面 | `App.tsx` |
+| 历史关闭的对话 | 6 小时无活动后过期：GET/发送返回 410 `history_off_expired`，界面显示官方句子；`EPHEMERAL_IDLE_HOURS`（默认 6）可调；30 天清理不变 | `server/index.ts`、`config.ts` |
+| Delete account | 4 句警告、无 Cancel；单个全宽按钮，未填好显示 Locked；需 10 分钟内登录过，否则显示提示 + Refresh login（服务器同样校验，返回 403 `session_too_old`） | `App.tsx`、`sessions.logged_in_at` |
+| Custom instructions | 新组件：标题 ⓘ 提示、7 行文本框、`n/1500` 计数、Show/Hide tips、右侧 Thought starters 卡片、超 1500 字变红并禁止保存、未改动时 Save 禁用、未保存退出确认（Back / Exit）、首次打开的 “Introducing Custom Instructions” 介绍 | `app/CustomInstructions.tsx` |
+| 重新生成后的 👎 | 先弹 “Pick the best answer to improve the model”（Original / New 并排，Neither / Skip），再进入文字反馈；选原答案会切回原分支 | `App.tsx` `pickBestAnswer` |
+| 分享弹窗 | 显示 “姓名 · 日期”，“…” 切换 Share your name / Share anonymously（默认匿名）；Code Interpreter 与自定义指令提示；只有标题或署名改动后才显示 Update and Copy Link | `app/Share.tsx`、`shares.anonymous` |
+| 分享页面 | 标题 + “作者 • 日期” + 提示框；页脚 Report content \| Terms of use \| Privacy policy；举报弹窗写入 `share_reports` 表；沙箱文件链接显示 “File download not supported in a shared chat” | `app/Share.tsx`、`Markdown.tsx` |
+| Shared links 管理 | Name / Date shared 表格，“…” 菜单 Delete all shared links（`DELETE /api/shares`） | `App.tsx` |
+| 新账户引导 | 注册 24 小时内首次进入显示 “Tips for getting started”（Ask away / Don't share sensitive info / Check your facts，Okay, let's go） | `App.tsx` |
+| 上传错误 | “File is too large. Maximum file size is {size}MB” / “Too many files uploaded. Maximum number of files at a time is {maxNum}” | `App.tsx` |
+| GPT-4 限额 | 重置时间到后横幅改为 “You previously reached your usage cap for GPT-4, but you can now try sending your message again” + Try again | `App.tsx` |
+
+测试：`tests/aug23-parity.test.ts` 覆盖 loginAt、匿名分享与署名、举报、删除全部分享、6 小时过期、10 分钟登录限制。
+
+未核实：August 29 构建的同类 chunk、侧边栏/账户菜单所在 chunk 没有存档，这两处仍按旧证据。
+
+## 16. 插件商店补齐（2026-12-03）
+
+依据仍是 2023-08-23 构建中的 `PluginStoreModal.*`、`StoreDisclaimerModal.*` 文案。
+
+| 项目 | 改动 | 位置 |
+| --- | --- | --- |
+| 首次打开说明 | 第一次打开插件商店弹出 “About plugins”：第三方提供、可能发送对话/自定义指令/所在地、自动决定何时使用三句官方原文；About plugins + OK（localStorage `revival-plugin-store-disclaimer`） | `App.tsx` |
+| Developer info | 每张卡片底部 “Developer info” 弹出：提供方、数据会发到哪里、网站 / 使用条款 / 隐私政策链接 | `Plugin.developer`（`server/plugins.ts`） |
+| 搜索无结果 | 显示 “Try a different query or category” | `App.tsx` |
+| Installing / Uninstalling | 安装、卸载时按钮显示过渡状态，等服务器保存完成 | `toggleInstallPlugin` |
+| 安装列表跟账号走 | 新表 `plugin_prefs`，`PUT /api/plugins/prefs`，bootstrap 返回 `pluginPrefs`；第一次使用时把浏览器里原有的列表上传一次 | `server/store.ts`、`server/index.ts` |
+| 中性名称 | ScholarAI (arXiv) → arXiv Papers，Link Reader → Web Page Reader，Show Me Diagrams → Diagrams，描述去掉 “Wolfram-style”；内部工具 id 不变，旧对话不受影响 | `server/plugins.ts` |
+| Diagrams 出图 | 插件校验 Mermaid 后，用 `MODEL_IMAGE`（默认 wan2.7-image）经同一 API 地址和 Key 的 `/images/generations` 生成图片；返回 URL 时服务器立即下载（仅 https、仅图片字节、≤10 MB），存为对话文件并内联显示，图下标注 “Generated by plugin”。图片不回传给模型，只告诉它“已显示”。生图失败时仍返回 Mermaid 源码 | `generatePluginImage`、`storePluginImage`（`server/provider.ts`） |
+
+测试：`tests/plugin-store.test.ts`（账号级保存、非法 id、出图并内联、生图失败回退、名称与开发者信息）。
+
+## 17. 新增 4 个高频插件（2026-12-04）
+
+不引入自制插件或第三方插件安装（商店底部原有的“开发你自己的插件 / 安装未经验证的插件”仍只是 2023 界面的说明入口）。
+
+| 插件 | 工具 | 数据来源 | 说明与限制 |
+| --- | --- | --- | --- |
+| Image Generator（创作） | `generate_image` {prompt, shape} | `.env` 的 `MODEL_IMAGE` 经 `OPENAI_BASE_URL` 的 `/images/generations` | square 用 `IMAGE_SIZE`，landscape 1280x720，portrait 720x1280；网关 400 时退回 `IMAGE_SIZE`。每次调用都会真实计费。图片存为对话文件（“由插件生成”），不回传给模型。 |
+| Market Quotes（金融） | `market_quote` {operation: quote/search, symbol, query, range} | Yahoo Finance 非官方公开接口（chart v8 / search v1） | 美股、A 股（.SS/.SZ）、港股（.HK）、日股（.T）、指数、外汇（=X）、加密（-USD）；名称自动先搜索再取价；走势降采样至 ≤30 点；价格可能延迟，不构成投资建议。 |
+| Maps & Routes（出行） | `maps` {operation: geocode/nearby/route, …} | Photon（地理编码）、Nominatim（周边，bounded 搜索）、FOSSGIS OSRM（car/bike/foot 路线） | 周边 20 个类别，半径 100–5000 m，直线距离排序，最多 15 条；路线给距离、时长与 OSM 导航链接；无实时路况、无公交换乘、无营业时间/评分。遵守 OSM 公平使用。 |
+| QR Code（实用工具） | `qr_code` {text ≤1200, label} | 本机 `qrcode` 库（MIT） | 完全离线；512px PNG，纠错等级 M；识别链接 / Wi-Fi / vCard。 |
+
+商店分类新增“创作”“出行”；图标：ImagePlus、ChartCandlestick、MapPinned、QrCode。测试：`tests/new-plugins.test.ts`（二维码 PNG、形状→尺寸、Yahoo 与 OSM 解析用 mock fetch、生图/二维码在真实服务端成为内联文件、方形回退）。
+
+### 17.1 Diagrams 改为本地绘制（2026-12-04）
+
+生图约 3 美分一张，流程图这类结构化图不值得走模型。`diagram_maker` 现在只校验 Mermaid 源码，服务端在回复里加一个 `{type:"diagram", title, mermaid}` 片段（SSE 事件 `diagram`），浏览器用打包进来的 `mermaid@12`（MIT，按需加载的独立 chunk，不访问 CDN）以 `securityLevel: "strict"`、`htmlLabels: false` 画成 SVG，白底卡片同内联图表。卡片下方：“本地绘制 · SVG · PNG · 查看源码”；PNG 由 canvas 转换（无 foreignObject，不会污染画布）。语法错误时显示“无法绘制此图表”和源码。工具输出只给模型一句“已本地渲染并展示”，不再回传源码。需要插画、照片类图片时才用 Image Generator 调模型。
+

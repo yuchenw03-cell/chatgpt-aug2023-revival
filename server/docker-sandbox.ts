@@ -123,6 +123,9 @@ const lastUsed = new Map<string, number>();
 const touch = (id: string) => lastUsed.set(id, Date.now());
 /** A turn may run up to the execution timeout; never reclaim inside it. */
 const protectMs = () => config.timeout + 30000;
+/** Chats with a reply in progress: their sandbox is never reclaimed, even
+ * when the model has been writing for longer than the protection window. */
+export const generatingChats = new Set<string>();
 
 /** Survives restarts: the chat record stores when its sandbox last ran. */
 function savedLastUsed(chatId: string, containerId: string) {
@@ -192,7 +195,8 @@ async function reclaimForNewSandbox(chatId: string, signal: AbortSignal) {
     config.maxSandboxes,
     chatId,
     Date.now(),
-    protectMs()
+    protectMs(),
+    generatingChats
   );
   for (const id of plan.evict) {
     await docker(["rm", "--force", id], "", signal).catch(() => {});
@@ -205,18 +209,25 @@ async function reclaimForNewSandbox(chatId: string, signal: AbortSignal) {
 }
 
 /** Pure eviction choice: oldest idle sandboxes first, never one that was
- * active inside the protection window or that belongs to the same chat. */
+ * active inside the protection window, that belongs to the same chat, or
+ * whose chat is generating a reply right now. */
 export function planReclaim(
   running: RunningSandbox[],
   cap: number,
   chatId: string,
   now: number,
-  protect: number
+  protect: number,
+  busyChats: ReadonlySet<string> = new Set()
 ): { evict: string[]; ok: boolean } {
   const excess = running.length - cap + 1;
   if (excess <= 0) return { evict: [], ok: true };
   const evict = running
-    .filter((s) => s.chat !== chatId && now - s.lastActive > protect)
+    .filter(
+      (s) =>
+        s.chat !== chatId &&
+        !busyChats.has(s.chat) &&
+        now - s.lastActive > protect
+    )
     .sort((a, b) => a.lastActive - b.lastActive)
     .slice(0, excess)
     .map((s) => s.id);
@@ -306,11 +317,11 @@ async function ensureUnlocked(c: Chat, owner: string, signal: AbortSignal) {
         "--user",
         "1000:1000",
         "--cpus",
-        "1",
+        String(config.sandboxCpus),
         "--memory",
-        "512m",
+        `${config.sandboxMemoryMb}m`,
         "--memory-swap",
-        "512m",
+        `${config.sandboxMemoryMb}m`,
         "--pids-limit",
         "64",
         "--log-driver",
@@ -318,7 +329,7 @@ async function ensureUnlocked(c: Chat, owner: string, signal: AbortSignal) {
         "--ulimit",
         "nofile=128:128",
         "--tmpfs",
-        "/mnt/data:rw,noexec,nosuid,nodev,size=128m,uid=1000,gid=1000,mode=700",
+        `/mnt/data:rw,noexec,nosuid,nodev,size=${config.sandboxDataMb}m,uid=1000,gid=1000,mode=700`,
         "--tmpfs",
         "/tmp:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000,mode=700",
         config.dockerImage,
@@ -383,6 +394,39 @@ export async function sandboxRPC<T>(
     queue("container", id);
     await removeSandbox(id, owner, c.id).catch(() => {});
     throw e;
+  }
+}
+
+// ---- Libraries the image declares (prompt text) ----
+// The image's revival.libraries label lists what the model may import. An
+// older image without the label falls back to the prompt's default list.
+let librariesCache: { image: string; libraries: string[] } | undefined;
+const parseLibraries = (label: string) =>
+  label.trim() === "<no value>"
+    ? []
+    : label
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+export async function imageLibraries(): Promise<string[]> {
+  if (librariesCache?.image === config.dockerImage) return librariesCache.libraries;
+  try {
+    const label = await docker(
+      [
+        "image",
+        "inspect",
+        "--format",
+        '{{index .Config.Labels "revival.libraries"}}',
+        config.dockerImage,
+      ],
+      "",
+      undefined,
+      5000
+    );
+    librariesCache = { image: config.dockerImage, libraries: parseLibraries(label) };
+    return librariesCache.libraries;
+  } catch {
+    return [];
   }
 }
 

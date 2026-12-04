@@ -12,5 +12,5 @@ else
   command -v docker >/dev/null || { echo 'Install Docker Engine: https://docs.docker.com/engine/install/'; exit 1; }
   context="${DOCKER_CONTEXT:-default}"
 fi
-docker --context "$context" build --tag july2023-python:1 sandbox
-printf '\nSet these SERVER .env variables, then restart npm start:\nCODE_EXECUTOR=docker\nDOCKER_CONTEXT=%s\nDOCKER_SANDBOX_IMAGE=july2023-python:1\nMODEL_CODE=<your function-calling model>\n' "$context"
+docker --context "$context" build --tag july2023-python:2 sandbox
+printf '\nSet these SERVER .env variables, then restart npm start:\nCODE_EXECUTOR=docker\nDOCKER_CONTEXT=%s\nDOCKER_SANDBOX_IMAGE=july2023-python:2\nMODEL_CODE=<your function-calling model>\n' "$context"

@@ -21,6 +21,10 @@ import {
   TrendingUp,
   CloudSun,
   Ruler,
+  ImagePlus,
+  ChartCandlestick,
+  MapPinned,
+  QrCode,
   Clock,
   Puzzle,
   ExternalLink,
@@ -31,6 +35,7 @@ import {
   Layers,
 } from "lucide-react";
 import { Markdown } from "./FormattedText";
+import { MermaidDiagram } from "./MermaidDiagram";
 import { classifyPython, VERBS, type PythonTask } from "./task-kind";
 import type {
   Work,
@@ -42,6 +47,7 @@ import type {
 } from "../shared/types.ts";
 import gpt35Avatar from "./assets/avatars/gpt-35.png";
 import gpt4Avatar from "./assets/avatars/gpt-4.png";
+import { tx } from "./i18n";
 
 /**
  * Iconic July/August 2023 GPT-4 Code Interpreter terminal-with-sparkle SVG.
@@ -129,11 +135,16 @@ export function Modal({
   onClose,
   children,
   wide = false,
+  titleExtra,
+  className,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Rendered right after the title (e.g. an info icon). */
+  titleExtra?: ReactNode;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -144,7 +155,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={wide ? "modal wide" : "modal"}
+      className={(wide ? "modal wide" : "modal") + (className ? " " + className : "")}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -163,8 +174,11 @@ export function Modal({
       }}
     >
       <header>
-        <h2>{title}</h2>
-        <IconButton label="Close dialog" onClick={onClose}>
+        <h2>
+          {title}
+          {titleExtra}
+        </h2>
+        <IconButton label={tx("Close dialog")} onClick={onClose}>
           <X size={20} />
         </IconButton>
       </header>
@@ -201,6 +215,14 @@ export function PluginGlyph({
       return <Clock size={size} />;
     case "ruler":
       return <Ruler size={size} />;
+    case "image":
+      return <ImagePlus size={size} />;
+    case "candles":
+      return <ChartCandlestick size={size} />;
+    case "map":
+      return <MapPinned size={size} />;
+    case "qr":
+      return <QrCode size={size} />;
     default:
       return <Puzzle size={size} />;
   }
@@ -301,18 +323,18 @@ function WorkPanel({ work, task }: { work: Work; task: PythonTask }) {
   const running = work.status === "working";
   const failed = work.status === "failed";
   const isPlugin = work.kind === "plugin";
-  const pluginLabel = work.name || "Plugin";
+  const pluginLabel = work.name || tx("Plugin");
   // July 2023 bundle: the Python expander only ever said "Working..." or
   // "Finished working"; errors appeared as a traceback inside the results.
   const label = isPlugin
     ? running
-      ? `Using ${pluginLabel}...`
+      ? tx("Using {name}...", { name: pluginLabel })
       : work.status === "completed"
-      ? `Used ${pluginLabel}`
+      ? tx("Used {name}", { name: pluginLabel })
       : failed
-      ? `Error using ${pluginLabel}`
-      : `Stopped ${pluginLabel}`
-    : VERBS[task][running ? 0 : 1];
+      ? tx("Error using {name}", { name: pluginLabel })
+      : tx("Stopped {name}", { name: pluginLabel })
+    : tx(VERBS[task][running ? 0 : 1]);
   const searchPreview = isPlugin ? tryParseSearchResults(work.outputs) : null;
   const hasOutput = work.outputs.some((o) => o.trim());
 
@@ -339,7 +361,7 @@ function WorkPanel({ work, task }: { work: Work; task: PythonTask }) {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
         >
-          <span>{open ? "Hide work" : "Show work"}</span>
+          <span>{open ? tx("Hide work") : tx("Show work")}</span>
           <ChevronDown size={14} className="work-chevron" />
         </button>
       </div>
@@ -347,7 +369,7 @@ function WorkPanel({ work, task }: { work: Work; task: PythonTask }) {
         <div className="work-body">
           {isPlugin && (
             <div className="work-sub-header">
-              REQUEST TO {pluginLabel.toUpperCase()}
+              {tx("REQUEST TO")}{" "}{pluginLabel.toUpperCase()}
             </div>
           )}
           {work.code ? (
@@ -362,14 +384,14 @@ function WorkPanel({ work, task }: { work: Work; task: PythonTask }) {
             />
           ) : (
             <div className="work-placeholder">
-              {running ? "Writing Python code…" : "(Empty input)"}
+              {running ? tx("Writing Python code…") : tx("(Empty input)")}
             </div>
           )}
           {isPlugin ? (
             (hasOutput || !running) && (
               <div className="work-output-block">
                 <div className="work-output-label">
-                  RESPONSE FROM {pluginLabel.toUpperCase()}
+                  {tx("RESPONSE FROM")}{" "}{pluginLabel.toUpperCase()}
                 </div>
                 {searchPreview && searchPreview.results.length > 0 ? (
                   <div className="search-result-list">
@@ -413,7 +435,7 @@ function WorkPanel({ work, task }: { work: Work; task: PythonTask }) {
           ) : (
             hasOutput && (
               <div className="work-output-block">
-                <div className="work-output-label">STDOUT/STDERR</div>
+                <div className="work-output-label">{tx("STDOUT/STDERR")}</div>
                 <div className="work-output-scroll">
                   <pre>{work.outputs.join("\n")}</pre>
                 </div>
@@ -500,7 +522,7 @@ export function FileChip({
         <span className="file-tile-body">{body}</span>
       )}
       {uploading && progress < 1 && (
-        <span className="file-tile-badge progress" aria-label="Uploading">
+        <span className="file-tile-badge progress" aria-label={tx("Uploading")}>
           <ProgressRing value={progress} />
         </span>
       )}
@@ -508,8 +530,8 @@ export function FileChip({
         <button
           type="button"
           className="file-tile-badge remove"
-          aria-label={"Remove " + f.name}
-          title="Remove file"
+          aria-label={tx("Remove {name}", { name: f.name })}
+          title={tx("Remove file")}
           onClick={onRemove}
         >
           <X size={12} strokeWidth={2} />
@@ -598,7 +620,7 @@ export function MessageRow({
   const avatarLabel =
     model === "gpt4"
       ? mode === "code"
-        ? "GPT-4 Code Interpreter"
+        ? tx("GPT-4 Code Interpreter")
         : "GPT-4"
       : "GPT-3.5";
 
@@ -645,7 +667,7 @@ export function MessageRow({
 
   // Show unreferenced artifacts at the bottom without duplicating inline plots or cited sandbox links
   const trailingArtifacts = (message.artifacts || []).filter((a) => {
-    if (a.source === "inline-plot") {
+    if (a.source === "inline-plot" || a.source === "plugin") {
       return !renderedImageIds.has(a.id);
     }
     if (a.image && renderedImageIds.has(a.id)) {
@@ -656,11 +678,11 @@ export function MessageRow({
 
   const branchNav =
     branch && branch.count > 1 && onSwitchBranch ? (
-      <div className="branch-nav" aria-label="Message versions">
+      <div className="branch-nav" aria-label={tx("Message versions")}>
         <button
           type="button"
           disabled={busy || !branch.prevId}
-          aria-label="Previous version"
+          aria-label={tx("Previous version")}
           onClick={() => branch.prevId && onSwitchBranch(branch.prevId)}
         >
           <ChevronLeft size={14} />
@@ -671,7 +693,7 @@ export function MessageRow({
         <button
           type="button"
           disabled={busy || !branch.nextId}
-          aria-label="Next version"
+          aria-label={tx("Next version")}
           onClick={() => branch.nextId && onSwitchBranch(branch.nextId)}
         >
           <ChevronRight size={14} />
@@ -727,7 +749,7 @@ export function MessageRow({
           {edit ? (
             <div className="inline-edit-wrap">
               <textarea
-                aria-label="Edit message"
+                aria-label={tx("Edit message")}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 className="edit-text"
@@ -744,14 +766,14 @@ export function MessageRow({
                     setEdit(false);
                   }}
                 >
-                  Save &amp; Submit
+                  {tx("Save & Submit")}
                 </button>
                 <button
                   type="button"
                   className="secondary"
                   onClick={() => setEdit(false)}
                 >
-                  Cancel
+                  {tx("Cancel")}
                 </button>
               </div>
             </div>
@@ -798,7 +820,21 @@ export function MessageRow({
                             alt={a.name}
                             loading="lazy"
                           />
+                          {a.source === "plugin" && (
+                            <div className="plugin-image-caption">
+                              {tx("Generated by plugin")}
+                            </div>
+                          )}
                         </div>
+                      );
+                    }
+                    if (part.type === "diagram") {
+                      return (
+                        <MermaidDiagram
+                          key={"diagram-" + idx}
+                          title={part.title}
+                          source={part.mermaid}
+                        />
                       );
                     }
                     if (part.type === "notice") {
@@ -818,6 +854,7 @@ export function MessageRow({
                         key={"txt-" + idx}
                         text={part.text}
                         artifacts={shared ? [] : message.artifacts}
+                        markMissing={!shared}
                         inlineImageIds={inlineImageIds}
                         streaming={working && idx === parts.length - 1}
                       />
@@ -856,10 +893,10 @@ export function MessageRow({
               )}
               {message.error && (
                 <div role="alert" className="message-error">
-                  <p>{message.error}</p>
+                  <p>{tx(message.error)}</p>
                   {message.errorDetail && (
                     <details className="message-error-detail">
-                      <summary>Details</summary>
+                      <summary>{tx("Details")}</summary>
                       <pre>{message.errorDetail}</pre>
                     </details>
                   )}
@@ -876,7 +913,7 @@ export function MessageRow({
         >
           {message.role === "user" ? (
             <IconButton
-              label="Edit message"
+              label={tx("Edit message")}
               disabled={busy}
               onClick={() => {
                 setText(message.text);
@@ -888,7 +925,7 @@ export function MessageRow({
           ) : (
             <>
               <IconButton
-                label="Copy response"
+                label={tx("Copy response")}
                 onClick={() =>
                   void navigator.clipboard.writeText(message.text).then(() => {
                     setCopied(true);
@@ -901,7 +938,7 @@ export function MessageRow({
               {onFeedback && (
                 <>
                   <IconButton
-                    label="Good response"
+                    label={tx("Good response")}
                     active={message.feedback === "up"}
                     onClick={() =>
                       onFeedback(
@@ -913,7 +950,7 @@ export function MessageRow({
                     <ThumbsUp size={15} />
                   </IconButton>
                   <IconButton
-                    label="Bad response"
+                    label={tx("Bad response")}
                     active={message.feedback === "down"}
                     onClick={() =>
                       onFeedback(
@@ -934,33 +971,33 @@ export function MessageRow({
       {comparison && (
         <div className="comparison-bar" role="group">
           <span className="comparison-question">
-            Was this response better or worse?
+            {tx("Was this response better or worse?")}
           </span>
           <button
             type="button"
-            title="This response was better than the previous response"
+            title={tx("This response was better than the previous response")}
             onClick={() => comparison.onChoose("new")}
           >
             <ThumbsUp size={14} />
-            Better
+            {tx("Better")}
           </button>
           <button
             type="button"
-            title="This response was worse than the previous response"
+            title={tx("This response was worse than the previous response")}
             onClick={() => comparison.onChoose("original")}
           >
             <ThumbsDown size={14} />
-            Worse
+            {tx("Worse")}
           </button>
           <button
             type="button"
-            title="This response was the same in quality"
+            title={tx("This response was the same in quality")}
             onClick={() => comparison.onChoose("same")}
           >
             <Minus size={14} />
-            Same
+            {tx("Same")}
           </button>
-          <IconButton label="Dismiss" onClick={comparison.onDismiss}>
+          <IconButton label={tx("Dismiss")} onClick={comparison.onDismiss}>
             <X size={14} />
           </IconButton>
         </div>
@@ -973,7 +1010,7 @@ function SharedImagePlaceholder() {
   return (
     <div className="shared-image-placeholder">
       <ImageOff size={20} />
-      <span>Image output is not supported in a shared chat</span>
+      <span>{tx("Image output is not supported in a shared chat")}</span>
     </div>
   );
 }
@@ -1045,7 +1082,7 @@ export const AUGUST_PLUGINS_PROMPTS: PromptCard[] = [
     title: "Find recent arXiv papers",
     subtitle: "titles, authors, abstracts, and PDF links",
     prompt:
-      "Use ScholarAI to find recent arXiv papers on test-time compute scaling and summarize their main contributions.",
+      "Use arXiv Papers to find recent arXiv papers on test-time compute scaling and summarize their main contributions.",
   },
   {
     title: "Compute math, stats & FX rates",
@@ -1080,7 +1117,7 @@ export function PromptExamplesGrid({
     <div
       className="prompt-examples-grid"
       data-state={state}
-      aria-label="Prompt examples"
+      aria-label={tx("Prompt examples")}
       aria-hidden={state === "closing"}
     >
       {cards.map((card) => (
@@ -1088,11 +1125,11 @@ export function PromptExamplesGrid({
           key={card.title}
           type="button"
           className="prompt-example-card"
-          onClick={() => onSelect(card.prompt)}
+          onClick={() => onSelect(tx(card.prompt))}
         >
           <div className="prompt-example-text">
-            <strong>{card.title}</strong>
-            <span>{card.subtitle}</span>
+            <strong>{tx(card.title)}</strong>
+            <span>{tx(card.subtitle)}</span>
           </div>
           <span className="prompt-example-send" aria-hidden="true">
             <ArrowUp size={14} />
@@ -1117,7 +1154,7 @@ export function SuggestedReplies({
     <div
       className="suggested-replies"
       data-state={state}
-      aria-label="Suggested replies"
+      aria-label={tx("Suggested replies")}
       aria-hidden={state === "closing"}
     >
       {items.map((text) => (
@@ -1139,7 +1176,7 @@ export function Home({ isPlus = true }: { isPlus?: boolean }) {
   return (
     <div className="home home-august">
       <h1>
-        ChatGPT {isPlus && <span className="plus-badge">PLUS</span>}
+        {tx("ChatGPT")}{" "}{isPlus && <span className="plus-badge">{tx("PLUS")}</span>}
       </h1>
     </div>
   );

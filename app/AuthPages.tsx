@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Eye, EyeOff, ArrowLeft, Sparkles } from "lucide-react";
 import { api } from "./api";
 import type { Invoice, UserAccount } from "../shared/types.ts";
+import { tx } from "./i18n";
 
 /**
  * Clean geometric emblem recalling the 2023 ChatGPT Welcome/Auth mark.
@@ -66,7 +67,7 @@ export function AuthPages({
     if (step === 1) {
       const trimmed = email.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-        setError("Email is not valid.");
+        setError(tx("Email is not valid."));
         return;
       }
       setEmail(trimmed);
@@ -74,7 +75,7 @@ export function AuthPages({
       return;
     }
     if (view === "signup" && password.length < 6) {
-      setError("Password must be at least 6 characters.");
+      setError(tx("Password must be at least 6 characters."));
       return;
     }
     setLoading(true);
@@ -106,22 +107,22 @@ export function AuthPages({
           <div className="auth-splash-logo">
             <RevivalEmblem size={42} />
           </div>
-          <h1>Welcome to ChatGPT</h1>
-          <p>Log in with your Revival account to continue</p>
+          <h1>{tx("Welcome to ChatGPT")}</h1>
+          <p>{tx("Log in with your Revival account to continue")}</p>
           <div className="auth-splash-actions">
             <button
               type="button"
               className="auth-green-btn"
               onClick={() => switchView("login")}
             >
-              Log in
+              {tx("Log in")}
             </button>
             <button
               type="button"
               className="auth-green-btn"
               onClick={() => switchView("signup")}
             >
-              Sign up
+              {tx("Sign up")}
             </button>
           </div>
           <button
@@ -131,7 +132,7 @@ export function AuthPages({
             onClick={() => void handleDemoLogin()}
           >
             <Sparkles size={14} />
-            {loading ? "Opening demo..." : "Continue with Demo Account (Free Plan)"}
+            {loading ? tx("Opening demo...") : tx("Continue with Demo Account (Free Plan)")}
           </button>
           {error && (
             <p className="auth-splash-error" role="alert">
@@ -140,9 +141,9 @@ export function AuthPages({
           )}
         </div>
         <footer className="auth-splash-footer">
-          <span>ChatGPT August 2023 Revival</span>
+          <span>{tx("ChatGPT August 2023 Revival")}</span>
           <span>·</span>
-          <span>Local accounts only — do not enter real OpenAI credentials</span>
+          <span>{tx("Local accounts only — do not enter real OpenAI credentials")}</span>
         </footer>
       </div>
     );
@@ -156,10 +157,10 @@ export function AuthPages({
           type="button"
           className="auth-back-btn"
           onClick={() => switchView("welcome")}
-          aria-label="Back to welcome"
+          aria-label={tx("Back to welcome")}
         >
           <ArrowLeft size={16} />
-          Back
+          {tx("Back")}
         </button>
         <div className="auth-black-logo">
           <RevivalEmblem size={32} />
@@ -168,17 +169,16 @@ export function AuthPages({
       </header>
       <main className="auth-card-wrap">
         <div className="auth-card">
-          <h1>{isSignup ? "Create your account" : "Welcome back"}</h1>
+          <h1>{isSignup ? tx("Create your account") : tx("Welcome back")}</h1>
           {isSignup && step === 1 && (
             <p className="auth-subtitle">
-              New local accounts start on the Free Plan (GPT-3.5). You can
-              simulate upgrading to ChatGPT Plus ($20/mo) anytime inside the app.
+              {tx("New local accounts start on the Free Plan (GPT-3.5). You can simulate upgrading to ChatGPT Plus ($20/mo) anytime inside the app.")}
             </p>
           )}
           <form onSubmit={(e) => void handleSubmit(e)}>
             {step === 1 ? (
               <div className="auth-field">
-                <label htmlFor="auth-email">Email address</label>
+                <label htmlFor="auth-email">{tx("Email address")}</label>
                 <input
                   id="auth-email"
                   type="email"
@@ -187,7 +187,7 @@ export function AuthPages({
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
+                  placeholder={tx("name@example.com")}
                 />
               </div>
             ) : (
@@ -201,24 +201,24 @@ export function AuthPages({
                       setError("");
                     }}
                   >
-                    Edit
+                    {tx("Edit")}
                   </button>
                 </div>
                 {isSignup && (
                   <div className="auth-field">
-                    <label htmlFor="auth-name">Display name (optional)</label>
+                    <label htmlFor="auth-name">{tx("Display name (optional)")}</label>
                     <input
                       id="auth-name"
                       type="text"
                       maxLength={60}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Alex"
+                      placeholder={tx("Alex")}
                     />
                   </div>
                 )}
                 <div className="auth-field">
-                  <label htmlFor="auth-password">Password</label>
+                  <label htmlFor="auth-password">{tx("Password")}</label>
                   <div className="auth-password-wrap">
                     <input
                       id="auth-password"
@@ -232,13 +232,13 @@ export function AuthPages({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={
-                        isSignup ? "At least 6 characters" : "Enter password"
+                        isSignup ? tx("At least 6 characters") : tx("Enter password")
                       }
                     />
                     <button
                       type="button"
                       className="auth-pw-toggle"
-                      aria-label={showPw ? "Hide password" : "Show password"}
+                      aria-label={showPw ? tx("Hide password") : tx("Show password")}
                       onClick={() => setShowPw((v) => !v)}
                     >
                       {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -259,24 +259,24 @@ export function AuthPages({
               className="auth-submit-btn"
               disabled={loading}
             >
-              {loading ? "Please wait..." : "Continue"}
+              {loading ? tx("Please wait...") : tx("Continue")}
             </button>
           </form>
 
           <p className="auth-switch-line">
-            {isSignup ? "Already have an account?" : "Don't have an account?"}{" "}
+            {isSignup ? tx("Already have an account?") : tx("Don't have an account?")}{" "}
             <button
               type="button"
               onClick={() => switchView(isSignup ? "login" : "signup")}
             >
-              {isSignup ? "Log in" : "Sign up"}
+              {isSignup ? tx("Log in") : tx("Sign up")}
             </button>
           </p>
 
           {step === 1 && (
             <>
               <div className="auth-or-divider">
-                <span>OR</span>
+                <span>{tx("OR")}</span>
               </div>
               <button
                 type="button"
@@ -285,14 +285,14 @@ export function AuthPages({
                 onClick={() => void handleDemoLogin()}
               >
                 <Sparkles size={16} />
-                Continue with Demo Account
+                {tx("Continue with Demo Account")}
               </button>
             </>
           )}
         </div>
       </main>
       <footer className="auth-page-footer">
-        Local SQLite account · Never enter your real OpenAI password
+        {tx("Local SQLite account · Never enter your real OpenAI password")}
       </footer>
     </div>
   );

@@ -30,6 +30,8 @@ test(
           ACCESS_TOKEN: "",
           MAX_UPLOAD_MB: "1",
           EXECUTION_TIMEOUT_MS: "1500",
+          // A provider that goes silent is stopped by the reply idle watchdog.
+          REPLY_IDLE_TIMEOUT_MS: "1500",
         },
         stdio: "pipe",
       }

@@ -8,11 +8,13 @@ export function Markdown({
   artifacts,
   inlineImageIds,
   streaming,
+  markMissing,
 }: {
   text: string;
   artifacts?: Artifact[];
   inlineImageIds?: string[];
   streaming?: boolean;
+  markMissing?: boolean;
 }) {
   return (
     <Suspense fallback={<p className="user-text">{text}</p>}>
@@ -21,6 +23,7 @@ export function Markdown({
         artifacts={artifacts}
         inlineImageIds={inlineImageIds}
         streaming={streaming}
+        markMissing={markMissing}
       />
     </Suspense>
   );

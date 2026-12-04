@@ -862,31 +862,28 @@ select {
   bottom: 34px;
   right: 0;
   z-index: 20;
-  min-width: 210px;
-  padding: 5px 0;
+  /* August 2023 bundle: `min-w-[175px] rounded-md bg-gray-950 pb-1.5 pt-1`,
+     items `text-xs`; dark in both themes. */
+  min-width: 175px;
+  padding: 4px 0 6px;
   background: #050509;
-  color: #ececf1;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
+  color: #fff;
+  border-radius: 6px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-}
-:root[data-theme="light"] .help-menu {
-  background: #fff;
-  color: #343541;
-  border-color: #d9d9e3;
 }
 .help-menu button {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 9px 14px;
-  font-size: 13.5px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #fff;
   text-align: left;
   border-radius: 0;
 }
 .help-menu button:hover {
-  background: var(--hover);
+  background: #343541;
 }
 
 .generation-actions {
@@ -3425,36 +3422,55 @@ select {
   animation: slideUpAndFade 0.4s var(--ease-radix);
   will-change: opacity, transform;
 }
-/* August 3, 2023 suggested replies (above the composer, like the prompt cards). */
+/* August 3, 2023 suggested replies. Launch-day screenshot (Dharmesh Shah,
+   2023-08-03): bordered cards on the left of the Regenerate row, text left-
+   aligned and wrapping, Regenerate on the right. */
 .suggested-replies {
-  max-width: 768px;
-  margin: 0 auto 10px;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
   gap: 8px;
+  min-width: 0;
+}
+.generation-actions.with-suggestions {
+  max-width: 768px;
+  width: 100%;
+  justify-content: flex-start;
+  align-items: stretch;
+}
+.generation-actions.with-suggestions .suggested-replies {
+  flex: 1 1 auto;
+  margin-right: auto;
+}
+.generation-actions.with-suggestions > button {
+  flex: none;
+  align-self: center;
 }
 .suggested-reply {
-  display: inline-flex;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  padding: 8px 12px;
+  flex: 0 1 280px;
+  min-width: 0;
+  padding: 8px 28px 8px 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: transparent;
+  border-radius: 8px;
+  background: var(--main);
   color: var(--text);
   font-size: 13.5px;
+  line-height: 19px;
   text-align: left;
   transition: background 0.12s, border-color 0.12s;
 }
 .suggested-reply span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .suggested-reply svg {
-  flex: none;
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  margin-top: -6.5px;
   opacity: 0;
   transition: opacity 0.12s;
 }
@@ -3464,6 +3480,16 @@ select {
 .suggested-reply:hover svg,
 .suggested-reply:focus-visible svg {
   opacity: 0.8;
+}
+@media (max-width: 640px) {
+  /* Narrow screens: one scrollable line of cards, still beside Regenerate. */
+  .generation-actions.with-suggestions .suggested-replies {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .generation-actions.with-suggestions .suggested-reply {
+    flex: 0 0 72%;
+  }
 }
 .suggested-replies[data-state="open"] {
   animation: fade-in var(--dur-200) var(--ease-out) both;
@@ -3778,4 +3804,805 @@ a,
   height: 100%;
   color: #fff;
   animation: fade-in var(--dur-150) var(--ease-out);
+}
+
+/* ── Optional features (Settings → Optional features) ─────────────────── */
+.optional-features section + section {
+  margin-top: 10px;
+}
+.optional-features h3 {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+.optional-features select {
+  max-width: 60%;
+}
+/* Sidebar: the active row keeps its title clear of the three action icons,
+   fading out under them as in 2023. */
+.history-item.active .history-select,
+.history-item:hover .history-select,
+.history-item:focus-within .history-select {
+  padding-right: 88px;
+}
+.history-item.active .history-fade,
+.history-item:hover .history-fade {
+  right: 84px;
+  width: 32px;
+  background: linear-gradient(90deg, transparent, var(--row-bg));
+}
+.history-item.active .history-fade::after,
+.history-item:hover .history-fade::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 84px;
+  background: var(--row-bg);
+}
+/* Pre-bootstrap placeholder so the switcher never flashes the wrong model. */
+.model-area-placeholder {
+  height: 52px;
+}
+/* Compact sandbox notice */
+.sandbox-down-compact {
+  display: block;
+}
+.sandbox-down-compact summary {
+  cursor: pointer;
+  list-style: none;
+}
+.sandbox-down-compact summary::-webkit-details-marker {
+  display: none;
+}
+.sandbox-down-detail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+/* Suggested replies placed under the last reply */
+.suggested-replies-inline {
+  padding: 8px 16px 0;
+}
+.suggested-replies-inline .suggested-replies {
+  max-width: 768px;
+  margin: 0 auto;
+  flex-wrap: wrap;
+}
+/* Links to sandbox files that no code produced */
+.markdown .missing-file {
+  color: var(--faint);
+  text-decoration: line-through;
+  cursor: help;
+}
+/* Plugin store footer */
+.store-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+.store-pager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.store-pager .compact-btn.selected {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 10px;
+}
+.store-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 13px;
+}
+.store-links button {
+  color: var(--faint);
+  text-decoration: underline;
+  padding: 0;
+}
+.store-links button:hover {
+  color: var(--text);
+}
+/* Info pages, export and delete-account modals */
+.info-page {
+  padding: 16px 24px 22px;
+  font-size: 14px;
+  line-height: 1.55;
+  max-height: 65vh;
+  overflow: auto;
+}
+.info-page h3 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+.info-page h3:first-child {
+  margin-top: 0;
+}
+.info-page ul {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+.info-page li + li {
+  margin-top: 4px;
+}
+.export-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.export-list li + li {
+  margin-top: 6px;
+}
+.field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+}
+.ci-body > input[aria-label="Plugin domain"],
+.field-label input {
+  width: 100%;
+  padding: 9px 11px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--main);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.form-error {
+  margin: 0;
+  color: #ef4444;
+  font-size: 13px;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.button-link {
+  text-decoration: none;
+}
+.delete-account-row {
+  margin-top: 14px;
+}
+
+/* Footer: the version string links to release notes; "(Revival)" opens the
+   Backend tab so the non-official notice stays one click away. */
+.composer-area footer .footer-revival {
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+/* August 2023 bundle: Custom instructions info icon in the conversation
+   header, hover card `min-w-[300px] max-w-[350px] rounded-xl p-4 text-sm`. */
+.ci-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  cursor: pointer;
+  outline: none;
+}
+.ci-info-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 300px;
+  max-width: 350px;
+  max-height: 450px;
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 12px;
+  background: #202123;
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  white-space: pre-line;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  cursor: default;
+}
+:root[data-theme="light"] .ci-info-pop {
+  background: #fff;
+  color: #565869;
+  border: 1px solid #ececf1;
+}
+.ci-info:hover .ci-info-pop,
+.ci-info:focus-within .ci-info-pop {
+  display: flex;
+  animation: ci-info-in 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes ci-info-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -2px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ci-info:hover .ci-info-pop,
+  .ci-info:focus-within .ci-info-pop {
+    animation: none;
+  }
+}
+.ci-info-note {
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: #8e8ea0;
+}
+:root[data-theme="light"] .ci-info-note {
+  border-bottom-color: rgba(0, 0, 0, 0.1);
+}
+.ci-info-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ci-info-section strong {
+  font-weight: 500;
+}
+.ci-info-section span {
+  color: #8e8ea0;
+}
+
+/* History-off chat expired (August 2023 TextMessageDisplay text). */
+.history-expired {
+  max-width: 768px;
+  margin: 0 auto;
+  padding: 0 16px 24px;
+}
+
+/* Custom instructions (August 23, 2023 build): `max-w-lg xl:max-w-xl`,
+   7-row textareas, counter + Show/Hide tips, "Thought starters" card
+   `max-w-[220px] rounded-xl p-4 text-sm` to the right of the focused field. */
+.modal.ci-modal {
+  width: 576px;
+  overflow: visible;
+}
+.modal h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ci-title-info {
+  position: relative;
+  display: inline-flex;
+  color: #8e8ea0;
+  cursor: pointer;
+  outline: none;
+}
+.ci-title-tip {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: none;
+  width: 260px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #000;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+}
+.ci-title-info:hover .ci-title-tip,
+.ci-title-info:focus-within .ci-title-tip {
+  display: block;
+}
+.ci-title-tip .inline-link {
+  color: inherit;
+}
+.ci-modal .ci-body {
+  gap: 0;
+  padding-top: 8px;
+}
+.ci-help {
+  margin: 0 !important;
+  padding: 12px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.ci-modal .ci-field {
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.ci-textarea-wrap {
+  position: relative;
+}
+.ci-modal .ci-field textarea {
+  display: block;
+  padding: 16px;
+  resize: none;
+  border-radius: 4px;
+}
+.ci-modal .ci-field textarea:focus {
+  border-color: #10a37f;
+  outline: none;
+}
+.ci-modal .ci-field textarea.over-limit {
+  border-color: #ef4444;
+}
+.ci-modal .ci-field textarea:disabled {
+  opacity: 0.5;
+}
+.ci-field-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.ci-field-meta span {
+  font-weight: 400;
+}
+.ci-field-meta.over {
+  color: #dc2626;
+}
+.ci-tips-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--faint);
+  padding: 0;
+  animation: fade-in 0.2s ease-in;
+}
+.ci-tips {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 36px);
+  width: 220px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--dialog);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--menu-border);
+  animation: ci-tips-in 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ci-tips strong {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.ci-tips ul {
+  margin: 0;
+  padding-left: 20px;
+}
+@keyframes ci-tips-in {
+  from {
+    opacity: 0;
+    transform: translateX(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+/* No room beside the dialog: show the tips under the field instead. */
+@media (max-width: 1100px) {
+  .ci-tips {
+    position: static;
+    width: auto;
+    margin-top: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ci-tips,
+  .ci-tips-toggle {
+    animation: none;
+  }
+}
+.visually-disabled {
+  opacity: 0.5;
+}
+.ci-intro {
+  padding: 16px 24px 22px;
+  font-size: 14px;
+}
+.ci-intro p {
+  margin: 0 0 12px;
+}
+
+/* Delete account (August 2023): one full-width button that reads
+   "Locked" until the email and DELETE are typed. */
+.delete-account-body .wide-button {
+  width: 100%;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.delete-account-body .wide-button.locked {
+  background: var(--hover);
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.small-print {
+  font-size: 12px;
+  margin: 0;
+}
+.inline-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* "Pick the best answer to improve the model" (August 2023 RatingModal):
+   two answers side by side, a pick button under each. */
+.compare-body {
+  padding: 12px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.compare-body > p {
+  margin: 0;
+  font-size: 14px;
+}
+.compare-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.compare-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.compare-column h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.compare-answer {
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--menu-border);
+  border-radius: 6px;
+  background: var(--assistant, transparent);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.compare-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .compare-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Shared chats (August 2023): "author • date" byline, gray callouts for
+   Code Interpreter files and Custom instructions, footer links. */
+.shared-title .share-byline,
+.share-byline {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding-top: 12px;
+  font-size: 16px;
+  color: #8e8ea0;
+}
+.share-callout {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.share-callout svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.shared-links {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.shared-links a,
+.shared-links .inline-link {
+  color: inherit;
+  text-decoration: underline;
+}
+.share-title-main {
+  flex: 1;
+  min-width: 0;
+}
+.share-name-menu {
+  position: relative;
+}
+.share-name-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  min-width: 190px;
+  padding: 8px 8px 2px;
+  border-radius: 2px;
+  background: var(--dialog);
+  border: 1px solid var(--menu-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.share-name-pop button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+  border-radius: 4px;
+}
+.share-name-pop button:hover {
+  background: var(--hover);
+}
+.share-notes {
+  margin: 0;
+}
+
+/* Shared Links (August 2023): Name / Date shared table, "…" menu with
+   "Delete all shared links". */
+.share-link-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.share-link-table th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--menu-border);
+}
+.share-link-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.share-link-table td a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #2b7de9;
+}
+.share-link-menu-cell,
+.share-link-actions {
+  position: relative;
+  width: 72px;
+  text-align: right !important;
+  white-space: nowrap;
+}
+.share-link-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 2px);
+  z-index: 5;
+  min-width: 200px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--dialog);
+  border: 1px solid var(--menu-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+.share-link-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.danger-text {
+  color: #ef4444;
+}
+
+/* "Tips for getting started" (August 2023 personal onboarding). */
+.modal.onboarding-modal {
+  width: 512px;
+}
+.onboarding-modal > header button {
+  display: none;
+}
+.onboarding-body {
+  padding: 4px 24px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.onboarding-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.onboarding-item {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.onboarding-item svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.onboarding-item h3 {
+  margin: 0 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.onboarding-item p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.wide-button {
+  width: 100%;
+  justify-content: center;
+}
+.shared-download {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  cursor: not-allowed;
+}
+
+/* ---- Plugin store, August 2023 details ---- */
+.plugin-dev {
+  position: relative;
+}
+.plugin-dev-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--faint);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.plugin-dev-link:hover {
+  color: var(--text);
+}
+.plugin-dev-pop {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 260px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--dialog);
+  border: 1px solid var(--menu-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.plugin-dev-pop strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.plugin-dev-links {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.plugin-dev-links a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.store-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 16px;
+  color: var(--faint);
+  font-size: 14px;
+}
+.store-disclaimer-body p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.plugin-image-caption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/* Diagrams plugin: Mermaid drawn in the browser */
+.mermaid-diagram {
+  margin: 12px 0;
+  max-width: 100%;
+}
+.mermaid-canvas {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+}
+.mermaid-canvas svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 640px;
+}
+.mermaid-loading {
+  min-width: 220px;
+  padding: 24px 12px;
+  font-size: 13px;
+  color: #6b6c7b;
+}
+.mermaid-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mermaid-actions button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.mermaid-actions button:hover {
+  color: var(--text);
+}
+.mermaid-error {
+  font-size: 13px;
+  color: #ef8a8a;
+  margin-bottom: 6px;
+}
+:root[data-theme="light"] .mermaid-error {
+  color: #c62828;
 }

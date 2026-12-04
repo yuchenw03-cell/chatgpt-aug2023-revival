@@ -14,7 +14,7 @@ export type Artifact = {
   name: string;
   image: boolean;
   size?: number;
-  source?: "inline-plot" | "file";
+  source?: "inline-plot" | "file" | "plugin";
 };
 export type Work = {
   id: string;
@@ -29,6 +29,8 @@ export type MessagePart =
   | { type: "text"; text: string }
   | { type: "work"; workId: string }
   | { type: "image"; artifactId: string }
+  /** Mermaid source drawn in the browser (Diagrams plugin); no image model. */
+  | { type: "diagram"; title: string; mermaid: string }
   | { type: "notice"; text: string };
 export type Message = {
   id: string;
@@ -51,6 +53,17 @@ export type Message = {
   errorDetail?: string;
   /** August 3, 2023 "suggested replies" for the latest assistant reply. */
   suggestions?: string[];
+  /** Adaptive tool budget chosen for this reply (local Docker Code Interpreter). */
+  budget?: MessageBudget;
+};
+export type BudgetTier = "T0" | "T1" | "T2" | "T3" | "T4";
+export type MessageBudget = {
+  tier: BudgetTier;
+  reasons: string[];
+  rounds: number;
+  calls: number;
+  /** The reply ran out of tool budget (or stopped on a repeated error / time). */
+  tripped?: boolean;
 };
 export type ErrorCode =
   | "timeout"
@@ -103,7 +116,8 @@ export type Chat = {
   containerExpired?: boolean;
   codeExecutor?: "openai" | "docker";
   containerLastUsed?: number;
-  /** Created while "Chat history & training" was off: hidden from history, purged after 30 days. */
+  /** Created while "Chat history & training" was off: hidden from history,
+   * unavailable after 6 hours of inactivity, purged after 30 days. */
   ephemeral?: boolean;
   backend: string;
   providerResponses?: string[];
@@ -120,12 +134,17 @@ export type SharedChat = {
   plugins: string[];
   created: number;
   messages: Message[];
+  /** Present only when the owner chose "Share your name". */
+  author?: string;
+  hasCustomInstructions?: boolean;
+  hasCodeOutputs?: boolean;
 };
 export type ShareSummary = {
   id: string;
   chatId: string;
   title: string;
   created: number;
+  anonymous?: boolean;
 };
 export type Plugin = {
   id: string;
@@ -139,9 +158,20 @@ export type Plugin = {
     | "Research"
     | "Finance"
     | "Productivity"
+    | "Creative"
+    | "Travel"
     | "Utilities";
   tags: ("popular" | "new")[];
   requiresApiKey?: boolean;
+  /** Plugin store card → Developer info. */
+  developer: {
+    name: string;
+    /** What the plugin sends where, in one sentence. */
+    data: string;
+    website?: string;
+    terms?: string;
+    privacy?: string;
+  };
 };
 export type SearchPluginStatus = {
   configured: boolean;
@@ -170,6 +200,7 @@ export type Invoice = {
   status: "paid" | "cancelled";
   createdAt: number;
 };
+export type PluginPrefs = { installed: string[]; enabled: string[] };
 export type Bootstrap = {
   csrf: string;
   configured: boolean;
@@ -180,13 +211,36 @@ export type Bootstrap = {
   promptProfiles: Record<Mode, PromptProfileInfo>;
   plugins: Plugin[];
   searchPlugin: SearchPluginStatus;
+  /** Installed / enabled plugins saved for this account (null: never saved). */
+  pluginPrefs?: PluginPrefs | null;
+  /** Image model used by the Diagrams plugin (MODEL_IMAGE). */
+  imageModel?: string;
   user?: UserAccount;
   invoices?: Invoice[];
   maxUploadBytes: number;
   suggestedReplies?: boolean;
+  /** Prompt caching status and token totals since the server started. */
+  promptCache?: {
+    keyEnabled: boolean;
+    keyRejected: boolean;
+    retention: string;
+    requests: number;
+    inputTokens: number;
+    cachedTokens: number;
+    outputTokens: number;
+  };
+  /** Tool budget mode and the tier of the latest adaptive reply. */
+  toolBudget?: {
+    mode: "adaptive" | "fixed";
+    fixedRounds: number;
+    fixedCalls: number;
+    last?: MessageBudget;
+  };
   /** Simulated GPT-4 cap when GPT4_CAP is set on the server. */
   gpt4Cap?: { messages: number; hours: number };
   sessionExpires: number;
+  /** When this session last logged in (Delete account needs it within 10 minutes). */
+  loginAt?: number;
   customInstructions?: CustomInstructions;
   requiresLogin?: boolean;
 };

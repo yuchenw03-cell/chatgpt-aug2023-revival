@@ -144,7 +144,7 @@ For each phase: `npm test` + `npm run build` + browser verification on 3083 (Fre
 
 ## 6. Evidence still needed
 
-1. **Suggested replies** look and position (above the composer vs. under the reply, how many, whether they have icons) — August 2023 screen recordings or press screenshots (BGR / Tom's Guide / SEJ coverage includes pictures).
+1. ~~**Suggested replies** look and position~~ — resolved 2026-12-03: launch-day screenshot by Dharmesh Shah (https://x.com/dharmesh/status/1686959157390331904) shows two bordered cards on the left of the Regenerate row, Regenerate on the right. See ui-restoration-notes §13.
 2. Exact copy for the sidebar and banner when Chat history is off.
 3. The full item list in the August "?" menu.
 4. The exact date of the Advanced Data Analysis rename and the copy at each spot.

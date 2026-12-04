@@ -1,7 +1,7 @@
 chatgpt-aug2023-revival source package
-Created: 2026-12-02T03:35:29.926Z
+Created: 2026-12-04T03:19:33.048Z
 License: MIT (LICENSE); scope and exclusions in NOTICE; acknowledgements in ACKNOWLEDGEMENTS.md
-Files: 101
+Files: 121
 
 .dockerignore
 .env.example
@@ -18,17 +18,23 @@ THIRD_PARTY_NOTICES.md
 app/App.tsx
 app/AuthPages.tsx
 app/BillingModals.tsx
+app/CustomInstructions.tsx
 app/FormattedText.tsx
 app/Markdown.tsx
+app/MermaidDiagram.tsx
 app/Share.tsx
 app/api.ts
 app/assets/avatars/code-interpreter.png
 app/assets/avatars/gpt-35.png
 app/assets/avatars/gpt-4.png
 app/components.tsx
+app/i18n.ts
+app/locales/ja.ts
+app/locales/zh.ts
 app/main.tsx
 app/math-delimiters.ts
 app/motion.ts
+app/options.ts
 app/style.css
 app/task-kind.ts
 compose.yaml
@@ -38,6 +44,7 @@ docs/historical-evidence.md
 docs/implementation.md
 docs/local-docker.md
 docs/prompt-integration.md
+docs/sandbox-adaptive-budget-plan.md
 docs/test-report.md
 docs/ui-restoration-notes.md
 index.html
@@ -51,7 +58,10 @@ references/sources.json
 sandbox/.dockerignore
 sandbox/Dockerfile
 sandbox/client.py
+sandbox/matplotlibrc
+sandbox/requirements.txt
 sandbox/runner.py
+sandbox/selfcheck.py
 scripts/archives.mjs
 scripts/audit-python.mjs
 scripts/download-references.mjs
@@ -73,8 +83,10 @@ scripts/qa-ui.js
 scripts/run-qa-august2023.mjs
 scripts/run-qa-auth-billing.mjs
 scripts/run-qa-plugins.mjs
+scripts/sandbox-selfcheck.mjs
 scripts/setup-sandbox.sh
 server/chat-helpers.ts
+server/complexity.ts
 server/config.ts
 server/docker-sandbox.ts
 server/errors.ts
@@ -84,23 +96,31 @@ server/prompts.ts
 server/provider.ts
 server/safe-math.ts
 server/store.ts
+server/zip.ts
 shared/types.ts
 tests/access.test.ts
+tests/aug23-parity.test.ts
 tests/auth-billing.test.ts
 tests/chat-helpers.test.ts
+tests/complexity.test.ts
 tests/docker.test.ts
 tests/errors.test.ts
 tests/fixture-provider.ts
+tests/fixtures/complexity.json
 tests/fixtures/input.csv
 tests/history-suggestions.test.ts
 tests/limits.test.ts
 tests/math.test.ts
+tests/new-plugins.test.ts
+tests/plugin-store.test.ts
 tests/plugins.test.ts
 tests/prompts.test.ts
 tests/protocol.test.ts
+tests/reply-watchdog.test.ts
 tests/sandbox-reclaim.test.ts
 tests/stateless.test.ts
 tests/task-kind.test.ts
 tests/tool-breaker.test.ts
+tests/vision.test.ts
 tsconfig.json
 vite.config.ts

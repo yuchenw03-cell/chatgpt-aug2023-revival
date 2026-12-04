@@ -83,7 +83,13 @@ test("wolfram_math, diagram_maker, and deterministic finance calculations work s
     '{"title":"Flow","mermaid":"flowchart LR\\n  A --> B"}'
   ) as any;
   assert.equal(diag.valid, true);
-  assert.match(diag.markdown, /```mermaid/);
+  assert.equal(diag.mermaid, "flowchart LR\n  A --> B");
+  const drawn = (await executePlugin(
+    "diagram_maker",
+    '{"title":"Flow","mermaid":"flowchart LR\\n  A --> B"}'
+  )) as any;
+  assert.equal(drawn.mermaid, undefined); // the source goes to the chat part, not back to the model
+  assert.match(drawn.status, /Rendered locally/);
   assert.throws(() =>
     runPlugin("diagram_maker", '{"mermaid":"<script>alert(1)</script>"}')
   );

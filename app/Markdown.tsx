@@ -9,6 +9,7 @@ import type { Artifact } from "../shared/types.ts";
 import { prepareHistoricalMath } from "./math-delimiters";
 import "katex/dist/katex.min.css";
 import "highlight.js/styles/atom-one-dark.css";
+import { tx } from "./i18n";
 function textOf(node: React.ReactNode): string {
   if (typeof node === "string") return node;
   if (Array.isArray(node)) return node.map(textOf).join("");
@@ -38,7 +39,7 @@ export function Code({ children }: { children?: React.ReactNode }) {
           }}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}{" "}
-          {copied ? "Copied!" : "Copy code"}
+          {copied ? tx("Copied!") : tx("Copy code")}
         </button>
       </div>
       <pre>{children}</pre>
@@ -46,6 +47,7 @@ export function Code({ children }: { children?: React.ReactNode }) {
   );
 }
 /** Sandbox references: `sandbox:/mnt/data/x`, `sandbox:x` or a bare `/mnt/data/x`. */
+const MISSING_FILE = "missing-file:";
 export const isSandboxUrl = (url: string) =>
   url.startsWith("sandbox:") || url.startsWith("/mnt/data/");
 
@@ -54,7 +56,10 @@ export function Markdown({
   artifacts = [],
   inlineImageIds = [],
   streaming = false,
+  markMissing = true,
 }: {
+  /** Strike through sandbox links no code produced (off on shared pages). */
+  markMissing?: boolean;
   text: string;
   artifacts?: Artifact[];
   /** Images already rendered from tool output; not repeated inside the text. */
@@ -80,7 +85,9 @@ export function Markdown({
     <div className={"markdown" + (streaming ? " result-streaming" : "")}>
       <ReactMarkdown
         urlTransform={(url) =>
-          isSandboxUrl(url) ? resolve(url) : defaultUrlTransform(url)
+          isSandboxUrl(url)
+            ? resolve(url) || MISSING_FILE + url
+            : defaultUrlTransform(url)
         }
         remarkPlugins={[remarkGfm, remarkMath, historicalMath.remarkPlugin]}
         rehypePlugins={[
@@ -90,7 +97,12 @@ export function Markdown({
         components={{
           pre: Code,
           a: ({ href, children }) => {
-            const url = resolve(href || "");
+            // No code produced this sandbox file: show it as missing instead
+            // of plain text, so a claimed download can't pass unnoticed.
+            // While streaming, hosted files may still be on their way.
+            const unresolved = (href || "").startsWith(MISSING_FILE);
+            const missing = unresolved && !streaming && markMissing;
+            const url = unresolved ? "" : resolve(href || "");
             return url ? (
               <a
                 href={url}
@@ -99,11 +111,29 @@ export function Markdown({
               >
                 {children}
               </a>
+            ) : missing ? (
+              <span className="missing-file" title={tx("File not found")}>
+                {children}
+              </span>
+            ) : unresolved && !markMissing ? (
+              // Shared chats (August 2023 SandboxDownload.downloadUnavailable).
+              <span
+                className="shared-download"
+                title={tx("File download not supported in a shared chat")}
+              >
+                {children}
+              </span>
             ) : (
               <span>{children}</span>
             );
           },
           img: ({ src, alt }) => {
+            if (String(src || "").startsWith(MISSING_FILE))
+              return streaming || !markMissing ? null : (
+                <span className="missing-file" title={tx("File not found")}>
+                  [{alt || "image"}]
+                </span>
+              );
             const url = resolve(String(src || ""));
             const id = url.startsWith("/api/files/")
               ? url.slice("/api/files/".length)
@@ -112,10 +142,10 @@ export function Markdown({
             // embed of the same file inside the answer is not repeated.
             if (id && inlineImageIds.includes(id)) return null;
             return url.startsWith("/api/files/") ? (
-              <img src={url + "?inline=1"} alt={alt || "Generated image"} />
+              <img src={url + "?inline=1"} alt={alt || tx("Generated image")} />
             ) : (
               <span className="muted">
-                [External image omitted: {alt || "image"}]
+                {tx("[External image omitted:")}{" "}{alt || "image"}]
               </span>
             );
           },

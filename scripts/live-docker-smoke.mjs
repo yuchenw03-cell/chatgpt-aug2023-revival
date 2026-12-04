@@ -1,7 +1,7 @@
 // Explicit real-provider + real-Docker acceptance probe. Creates its own session.
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
-const origin = process.env.APP_ORIGIN || 'http://127.0.0.1:3083';
+const origin = (process.env.APP_ORIGIN || 'http://127.0.0.1:3083').split(',')[0].trim();
 const bootstrap = await fetch(origin+'/api/bootstrap');
 const boot = await bootstrap.json();
 assert.equal(boot.codeExecutor,'docker'); assert.equal(boot.configured,true);

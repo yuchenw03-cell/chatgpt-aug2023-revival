@@ -5,9 +5,22 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import stat
 import uuid
+import warnings
+
+# Seed the writable matplotlib config dir with the font cache built into the
+# image (see Dockerfile), so a fresh container does not rescan the CJK fonts.
+_mpl_seed = Path('/opt/revival/mplconfig')
+_mpl_dir = Path(os.environ.get('MPLCONFIGDIR', '/tmp/matplotlib'))
+if _mpl_seed.is_dir() and not _mpl_dir.exists():
+    try:
+        shutil.copytree(_mpl_seed, _mpl_dir)
+    except OSError:
+        pass
+
 from IPython.core.interactiveshell import InteractiveShell
 from IPython.utils.capture import capture_output
 
@@ -15,6 +28,21 @@ ROOT = Path('/mnt/data')
 MAX = 20 * 1024 * 1024
 shell = InteractiveShell.instance()
 shell.colors = 'nocolor'
+
+# Warm start: load the libraries almost every analysis imports, without binding
+# any names in the user namespace (user code still writes its own imports).
+try:
+    import numpy  # noqa: F401
+    import pandas
+    import matplotlib.pyplot  # noqa: F401
+    pandas.set_option('display.max_columns', 50)
+    pandas.set_option('display.width', 200)
+except Exception:
+    pass
+# Keep library deprecation chatter out of the output shown to the model.
+warnings.filterwarnings('ignore', category=FutureWarning)
+warnings.filterwarnings('ignore', category=DeprecationWarning)
+warnings.filterwarnings('ignore', category=PendingDeprecationWarning)
 
 class LimitedText(io.StringIO):
     def write(self, value):

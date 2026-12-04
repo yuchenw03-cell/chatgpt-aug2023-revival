@@ -41,7 +41,9 @@ test("captured instructions apply only to code mode and runtime additions are se
   assert.ok(instructions.startsWith(historicalCodePrompt));
   const adapter = instructions.slice(historicalCodePrompt.length);
   assert.match(adapter, /application additions/);
-  assert.match(adapter, /2026-12-01T04:00:00.000Z/);
+  // Day precision only, so the instruction prefix stays cacheable all day.
+  assert.match(adapter, /Actual UTC date for this request: 2026-12-01\./);
+  assert.doesNotMatch(adapter, /T04:00:00/);
   assert.match(adapter, /1.5 seconds/);
   assert.match(adapter, /code_interpreter/);
   const local = buildInstructions("code", { executor: "docker" });

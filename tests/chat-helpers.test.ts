@@ -142,3 +142,32 @@ test("assignSandboxName keeps original upload names and suffixes collisions", ()
   assert.equal(assignSandboxName(chat, "b", "sales_2023.csv"), "sales_2023 (1).csv");
   assert.equal(assignSandboxName(chat, "f", "../evil.py"), ".._evil.py");
 });
+
+test("truncateForModel keeps head and tail of long output within the token budget", async () => {
+  const { truncateForModel, estimateTokens, errorSignature } = await import(
+    "../server/chat-helpers.ts"
+  );
+  const short = "x = 1\nprint(x)";
+  assert.equal(truncateForModel(short, 6400), short);
+  const long = Array.from({ length: 20000 }, (_, i) => `row ${i}: value`).join("\n");
+  const cut = truncateForModel(long, 6400);
+  assert.ok(cut.startsWith("row 0: value"));
+  assert.ok(cut.endsWith("row 19999: value"));
+  assert.match(cut, /\[\.\.\. \d+ characters truncated \.\.\.\]/);
+  assert.ok(estimateTokens(cut) <= 6400 + 40);
+  const cjk = "数据".repeat(10000);
+  const cjkCut = truncateForModel(cjk, 1000);
+  assert.ok(estimateTokens(cjkCut) <= 1000 + 40);
+
+  assert.equal(
+    errorSignature(
+      "Traceback (most recent call last):\n  File \"<cell>\", line 1\nZeroDivisionError: division by zero\n"
+    ),
+    "ZeroDivisionError: division by zero"
+  );
+  assert.equal(
+    errorSignature("KeyError: 'col'\n\nsome trailing note"),
+    "KeyError: 'col'"
+  );
+  assert.equal(errorSignature(""), undefined);
+});

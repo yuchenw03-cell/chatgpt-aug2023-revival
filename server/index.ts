@@ -24,6 +24,8 @@ import {
   setCustomInstructions,
   getSearchPluginConfig,
   getSearchPluginStatus,
+  getPluginPrefs,
+  setPluginPrefs,
   setSearchPluginConfig,
   ownerForSession,
   getUserById,
@@ -38,20 +40,25 @@ import {
   upsertShare,
   listShares,
   deleteShare,
+  deleteAllShares,
+  reportShare,
   getShare,
   deleteSharesForChat,
   usageSince,
   recordUsage,
   pruneUsage,
+  deleteUserAccount,
   type Session,
   type StoredFile,
 } from "./store.ts";
+import { exportChatHtml, zipStore } from "./zip.ts";
 import {
   appendMessageNode,
   ensureTree,
   switchBranch,
   syncActiveNodes,
   capWindow,
+  tokenChunks,
 } from "./chat-helpers.ts";
 import { classifyGenerationError } from "./errors.ts";
 import {
@@ -64,6 +71,8 @@ import {
   publicFile,
   removeLocalFile,
   flushRemoteCleanup,
+  tokenStats,
+  budgetStats,
 } from "./provider.ts";
 import {
   plugins,
@@ -72,6 +81,7 @@ import {
 } from "./plugins.ts";
 import { promptProfiles } from "./prompts.ts";
 import {
+  generatingChats,
   localContainer,
   reapOrphanSandboxes,
   removeSandbox,
@@ -104,10 +114,12 @@ app.use(
     crossOriginEmbedderPolicy: false,
   })
 );
+const allowedOrigins = config.origins.map((value) => new URL(value));
 app.use((req, res, next) => {
-  const origin = new URL(config.origin);
-  if (req.headers.host !== origin.host)
-    return res.status(403).json({ error: "Host not allowed" });
+  // Each request must arrive through one of the APP_ORIGIN hosts, and a
+  // browser Origin header (if any) must match that same origin.
+  const origin = allowedOrigins.find((o) => o.host === req.headers.host);
+  if (!origin) return res.status(403).json({ error: "Host not allowed" });
   if (req.headers.origin && req.headers.origin !== origin.origin)
     return res.status(403).json({ error: "Origin not allowed" });
   if (req.path.startsWith("/api/")) res.set("Cache-Control", "no-store");
@@ -165,6 +177,8 @@ app.get("/api/bootstrap", (_req, res) => {
     responsesStateMode: config.responsesStateMode,
     promptProfiles,
     plugins,
+    pluginPrefs: s.authenticated ? getPluginPrefs(owner) : null,
+    imageModel: config.imageModel || undefined,
     searchPlugin: s.authenticated
       ? getSearchPluginStatus(owner)
       : {
@@ -176,6 +190,21 @@ app.get("/api/bootstrap", (_req, res) => {
     invoices: user ? listInvoices(user.id) : [],
     maxUploadBytes: config.maxUploadBytes,
     suggestedReplies: config.suggestedReplies,
+    promptCache: {
+      keyEnabled: config.promptCacheKey && !tokenStats.cacheKeyRejected,
+      keyRejected: tokenStats.cacheKeyRejected,
+      retention: config.promptCacheRetention || "default",
+      requests: tokenStats.requests,
+      inputTokens: tokenStats.inputTokens,
+      cachedTokens: tokenStats.cachedTokens,
+      outputTokens: tokenStats.outputTokens,
+    },
+    toolBudget: {
+      mode: config.toolBudgetMode,
+      fixedRounds: config.maxToolRounds,
+      fixedCalls: config.maxToolCalls,
+      last: budgetStats.last,
+    },
     gpt4Cap: config.gpt4Cap
       ? {
           messages: config.gpt4Cap.messages,
@@ -183,6 +212,7 @@ app.get("/api/bootstrap", (_req, res) => {
         }
       : undefined,
     sessionExpires: s.expires,
+    loginAt: s.user_id && s.logged_in_at ? s.logged_in_at : undefined,
     customInstructions: s.authenticated
       ? getCustomInstructions(owner)
       : undefined,
@@ -311,6 +341,19 @@ app.put("/api/plugins/internet-research/config", (req, res) => {
   });
   res.json(status);
 });
+// Plugin store: installed / enabled plugins are saved per account.
+const pluginPrefsSchema = z
+  .object({
+    installed: z.array(z.enum(validPluginIds as [string, ...string[]])).max(50),
+    enabled: z.array(z.enum(validPluginIds as [string, ...string[]])).max(3),
+  })
+  .strict();
+app.put("/api/plugins/prefs", (req, res) => {
+  const value = pluginPrefsSchema.parse(req.body);
+  const installed = [...new Set(value.installed)];
+  const enabled = [...new Set(value.enabled)].filter((id) => installed.includes(id));
+  res.json(setPluginPrefs(ownerForSession(res.locals.session), { installed, enabled }));
+});
 app.delete("/api/plugins/internet-research/config", (_req, res) => {
   const status = setSearchPluginConfig(ownerForSession(res.locals.session), {
     apiKey: "",
@@ -374,11 +417,73 @@ app.get("/api/sandbox/health", async (req, res) => {
     return res.json({ ok: true, checkedAt: Date.now(), hosted: true });
   res.json(await sandboxHealth(req.query.refresh === "1"));
 });
-app.get("/api/export", (_req, res) => {
+app.get("/api/export", (req, res) => {
   const owner = ownerForSession(res.locals.session);
   const fullChats = list(owner)
     .map((summary) => chat(summary.id, owner))
     .filter(Boolean);
+  // Optional 2023-style export: a .zip with chat.html and JSON files.
+  if (req.query.format === "zip") {
+    const chats = fullChats as Chat[];
+    const s = res.locals.session as Session;
+    const account = s.user_id ? getUserById(s.user_id) : undefined;
+    const json = (v: unknown) => Buffer.from(JSON.stringify(v, null, 2));
+    const feedback = chats.flatMap((c) =>
+      c.messages
+        .filter((m) => m.feedback)
+        .map((m) => ({
+          conversation_id: c.id,
+          message_id: m.id,
+          rating: m.feedback === "up" ? "thumbsUp" : "thumbsDown",
+          content: m.feedbackDetail || null,
+        }))
+    );
+    const comparisons = chats.flatMap((c) =>
+      c.messages
+        .filter((m) => m.comparison)
+        .map((m) => ({
+          conversation_id: c.id,
+          message_id: m.id,
+          choice: m.comparison,
+        }))
+    );
+    const zip = zipStore([
+      { name: "chat.html", data: Buffer.from(exportChatHtml(chats)) },
+      { name: "conversations.json", data: json(chats) },
+      { name: "message_feedback.json", data: json(feedback) },
+      { name: "model_comparisons.json", data: json(comparisons) },
+      {
+        name: "shared_conversations.json",
+        data: json(
+          listShares(owner).map((sh) => ({
+            id: sh.id,
+            conversation_id: sh.chatId,
+            title: sh.title,
+            created: sh.created,
+          }))
+        ),
+      },
+      {
+        name: "user.json",
+        data: json({
+          id: account?.id ?? null,
+          email: account?.email ?? null,
+          name: account?.name ?? null,
+          plan: account?.plan ?? null,
+          created: account?.createdAt ?? null,
+          custom_instructions: getCustomInstructions(owner),
+        }),
+      },
+    ]);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="chatgpt-export-${new Date()
+        .toISOString()
+        .slice(0, 10)}.zip"`
+    );
+    return res.send(zip);
+  }
   res.setHeader(
     "Content-Disposition",
     `attachment; filename="chatgpt-revival-export-${new Date()
@@ -497,6 +602,21 @@ function getChat(req: express.Request, res: express.Response) {
     res.status(404).json({ error: "Conversation not found" });
     return;
   }
+  // August 2023: a chat created with history off stops working after
+  // 6 hours of inactivity (it is still purged later by cleanup()).
+  if (
+    c.ephemeral &&
+    req.method !== "DELETE" &&
+    !active.has(c.id) &&
+    Date.now() - c.updated > config.ephemeralIdleMs
+  ) {
+    res.status(410).json({
+      code: "history_off_expired",
+      error:
+        "Sorry, conversations created when Chat History is off expire after 6 hours of inactivity. Please start a new conversation to continue using ChatGPT.",
+    });
+    return;
+  }
   // Empty legacy chats can adopt the newly configured local backend safely.
   if (c.mode === "code" && !c.messages.length && !c.containerId) {
     c.backend = config.codeModel;
@@ -563,6 +683,52 @@ app.delete("/api/chats", async (_req, res) => {
   } finally {
     items.forEach((c) => deleting.delete(c.id));
   }
+  res.json({ ok: true });
+});
+// Optional "Delete account" (Settings → Optional features).
+app.delete("/api/account", async (req, res) => {
+  const s = res.locals.session as Session;
+  const account = s.user_id ? getUserById(s.user_id) : undefined;
+  if (!account) return res.status(401).json({ error: "Log in first" });
+  const { email, confirm } = z
+    .object({ email: z.string().max(320), confirm: z.string().max(20) })
+    .strict()
+    .parse(req.body);
+  if (
+    confirm !== "DELETE" ||
+    email.trim().toLowerCase() !== account.email.toLowerCase()
+  )
+    return res
+      .status(400)
+      .json({ error: "Type your account email and DELETE to confirm." });
+  if (account.email === "demo@revival.local")
+    return res
+      .status(403)
+      .json({ error: "The demo account can't be deleted." });
+  // August 2023: deleting requires a login within the last 10 minutes.
+  if (!s.logged_in_at || Date.now() - s.logged_in_at > 10 * 60 * 1000)
+    return res.status(403).json({
+      code: "session_too_old",
+      error:
+        "Your login session is too old. Please log in again before deleting your account.",
+    });
+  const owner = ownerForSession(s);
+  if (
+    [...active.values()].some((v) => v.owner === owner) ||
+    uploading.has(owner)
+  )
+    return res.status(409).json({ error: "Stop generation or upload first" });
+  const items = list(owner);
+  items.forEach((c) => deleting.add(c.id));
+  try {
+    for (const c of items) {
+      const full = chat(c.id, owner);
+      if (full) await deleteChat(full, owner);
+    }
+  } finally {
+    items.forEach((c) => deleting.delete(c.id));
+  }
+  deleteUserAccount(account.id);
   res.json({ ok: true });
 });
 app.post("/api/chats/:id/reset", async (req, res) => {
@@ -807,14 +973,49 @@ app.post("/api/chats/:id/share", (req, res) => {
     return res.status(409).json({ error: "Wait for the response to finish" });
   if (!c.messages.length)
     return res.status(400).json({ error: "Nothing to share yet" });
-  const { title } = z
-    .object({ title: z.string().trim().min(1).max(100).optional() })
+  const { title, anonymous } = z
+    .object({
+      title: z.string().trim().min(1).max(100).optional(),
+      anonymous: z.boolean().default(true),
+    })
     .strict()
     .parse(req.body);
+  const s: Session = res.locals.session;
+  const account = s.user_id ? getUserById(s.user_id) : undefined;
   res.json(
-    upsertShare(c, ownerForSession(res.locals.session), title || c.title)
+    upsertShare(c, ownerForSession(s), title || c.title, {
+      anonymous,
+      authorName: account?.name,
+    })
   );
 });
+app.delete("/api/shares", (_req, res) => {
+  deleteAllShares(ownerForSession(res.locals.session));
+  res.json({ ok: true });
+});
+// "Report content" on a shared page (stored for the server operator).
+app.post(
+  "/api/share/:shareId/report",
+  rateLimit({ windowMs: 60000, limit: 10, legacyHeaders: false }),
+  (req, res) => {
+    const id = z.string().uuid().safeParse(String(req.params.shareId));
+    if (!id.success || !getShare(id.data))
+      return res.status(404).json({ error: "This shared link does not exist or was deleted." });
+    const { reasons, text } = z
+      .object({
+        reasons: z
+          .array(z.enum(["harmful", "sexual", "copyright", "other"]))
+          .max(4)
+          .default([]),
+        text: z.string().max(2000).default(""),
+      })
+      .strict()
+      .parse(req.body);
+    reportShare(id.data, reasons, text.trim());
+    console.log(`[report] shared link ${id.data}: ${reasons.join(",") || "-"}`);
+    res.json({ ok: true });
+  }
+);
 app.get("/api/shares", (_req, res) =>
   res.json(listShares(ownerForSession(res.locals.session)))
 );
@@ -840,6 +1041,27 @@ const sendSchema = z
       .enum(["send", "regenerate", "edit", "continue"])
       .default("send"),
     messageId: z.string().uuid().optional(),
+    // Settings → Optional features that the server acts on.
+    options: z
+      .object({
+        verifyExecution: z.boolean().default(false),
+        style2023: z.boolean().default(false),
+        context8k: z.boolean().default(false),
+        speed2023: z.boolean().default(false),
+        adaptiveBudget: z.boolean().default(true),
+        unlimitedGpt4: z.boolean().default(false),
+        visionUploads: z.boolean().default(false),
+      })
+      .strict()
+      .default({
+        verifyExecution: false,
+        style2023: false,
+        context8k: false,
+        speed2023: false,
+        adaptiveBudget: true,
+        unlimitedGpt4: false,
+        visionUploads: false,
+      }),
   })
   .strict();
 app.post(
@@ -865,13 +1087,16 @@ app.post(
       return res
         .status(429)
         .json({ error: "Server is busy. Try again later." });
-    if (c.messages.length >= 200)
+    // Settings → Optional features → Unlimited GPT-4 messages lifts both the
+    // per-chat message limit and the GPT4_CAP window for GPT-4 chats.
+    const unlimited = c.model === "gpt4" && value.options.unlimitedGpt4;
+    if (c.messages.length >= 200 && !unlimited)
       return res
         .status(413)
         .json({ error: "Conversation limit reached. Start a new chat." });
     // Optional 2023 GPT-4 cap ("50 messages every 3 hours"); off unless GPT4_CAP is set.
     const capNow = Date.now();
-    if (config.gpt4Cap && c.model === "gpt4") {
+    if (config.gpt4Cap && c.model === "gpt4" && !unlimited) {
       const verdict = capWindow(
         usageSince(owner, "gpt4", capNow - config.gpt4Cap.windowMs),
         config.gpt4Cap,
@@ -982,16 +1207,34 @@ app.post(
       delete c.containerUploads;
       for (const m of c.messages) delete m.responseId;
     }
-    if (config.gpt4Cap && c.model === "gpt4") recordUsage(owner, "gpt4", capNow);
+    if (config.gpt4Cap && c.model === "gpt4" && !unlimited)
+      recordUsage(owner, "gpt4", capNow);
     syncActiveNodes(c);
     save(c, owner);
     const controller = new AbortController();
     active.set(c.id, { controller, owner });
-    let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
+    // Reply watchdogs: stop only when the reply has gone quiet for
+    // REPLY_IDLE_TIMEOUT_MS or has run past REPLY_TIMEOUT_MS. A long answer
+    // that keeps streaming, or keeps running tools, is left alone.
+    let timedOut: false | "idle" | "total" = false;
+    const stopFor = (why: "idle" | "total") => {
+      if (timedOut || controller.signal.aborted) return;
+      timedOut = why;
       controller.abort();
-    }, config.timeout);
+    };
+    const timeout = setTimeout(() => stopFor("total"), config.replyTimeoutMs);
+    let idleTimer = setTimeout(() => stopFor("idle"), config.replyIdleMs);
+    let toolsRunning = 0;
+    const progress = () => {
+      clearTimeout(idleTimer);
+      if (toolsRunning > 0) return; // a tool run has its own time limit
+      idleTimer = setTimeout(() => stopFor("idle"), config.replyIdleMs);
+    };
+    const onToolActivity = (running: boolean) => {
+      toolsRunning = Math.max(0, toolsRunning + (running ? 1 : -1));
+      progress();
+    };
+    generatingChats.add(c.id);
     res.status(200).set({
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
@@ -999,10 +1242,30 @@ app.post(
       "X-Accel-Buffering": "no",
     });
     res.flushHeaders();
-    const emit = (event: string, data: unknown) => {
+    const write = (event: string, data: unknown) => {
+      progress();
       if (!res.destroyed && !res.writableEnded)
         res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
+    // Optional "2023 GPT-4 typing speed": events keep their order, text is
+    // released at ~12 tokens/s. Stop (abort) flushes the rest at once.
+    let paced: Promise<void> = Promise.resolve();
+    const emit = !value.options.speed2023
+      ? write
+      : (event: string, data: unknown) => {
+          paced = paced.then(async () => {
+            if (event !== "delta" || controller.signal.aborted)
+              return write(event, data);
+            for (const chunk of tokenChunks((data as { text: string }).text)) {
+              if (controller.signal.aborted || res.destroyed) {
+                write(event, { text: chunk });
+                continue;
+              }
+              write(event, { text: chunk });
+              await new Promise((r) => setTimeout(r, 1000 / 12));
+            }
+          });
+        };
     const heartbeat = setInterval(() => {
       if (!res.destroyed) res.write(": heartbeat\n\n");
     }, 15000);
@@ -1011,7 +1274,16 @@ app.post(
     });
     emit("chat", c);
     try {
-      await generate(c, answer, owner, controller.signal, emit, { continuing });
+      await generate(c, answer, owner, controller.signal, emit, {
+        continuing,
+        verifyExecution: value.options.verifyExecution,
+        style2023: value.options.style2023,
+        context8k: value.options.context8k,
+        adaptiveBudget: value.options.adaptiveBudget,
+        visionUploads: value.options.visionUploads,
+        onProgress: progress,
+        onToolActivity,
+      });
       answer.status = "completed";
     } catch (e) {
       if (
@@ -1025,10 +1297,16 @@ app.post(
       }
       answer.status = controller.signal.aborted ? "stopped" : "failed";
       const failure = classifyGenerationError(e, {
-        timedOut,
+        timedOut: Boolean(timedOut),
         aborted: controller.signal.aborted,
         executor: c.codeExecutor === "docker" ? "docker" : "openai",
       });
+      if (timedOut)
+        failure.detail =
+          (timedOut === "idle"
+            ? `No output from the model for ${Math.round(config.replyIdleMs / 1000)} s (REPLY_IDLE_TIMEOUT_MS).`
+            : `The reply ran longer than ${Math.round(config.replyTimeoutMs / 60000)} min (REPLY_TIMEOUT_MS).`) +
+          (failure.detail ? `\n${failure.detail}` : "");
       answer.error = failure.error;
       answer.errorCode = failure.code;
       answer.errorDetail = failure.detail;
@@ -1044,6 +1322,8 @@ app.post(
       emit("failure", failure);
     } finally {
       clearTimeout(timeout);
+      clearTimeout(idleTimer);
+      generatingChats.delete(c.id);
       clearInterval(heartbeat);
       // July 2023: the sidebar kept "New chat" until the first reply, then a
       // generated title was typed in. Fall back to the first message.
@@ -1057,8 +1337,10 @@ app.post(
       }
       syncActiveNodes(c);
       save(c, owner);
-      active.delete(c.id);
       emit("done", c);
+      // Let paced text finish; Stop still works while it drains.
+      await paced;
+      active.delete(c.id);
       res.end();
     }
   }
@@ -1181,7 +1463,7 @@ app.use(
 );
 app.listen(config.port, config.host, () => {
   console.log(
-    `July 2023 Revival: ${config.origin}\nBackend: ${
+    `July 2023 Revival: ${config.origins.join("  ")}\nBackend: ${
       client
         ? "configured (not yet verified)"
         : "not configured — UI available, live chat disabled"

@@ -114,7 +114,9 @@ Docker 执行器还需要先准备虚拟机和镜像，只需做一次：
 | `DOCKER_CONTEXT` / `DOCKER_SANDBOX_IMAGE` | `colima-july2023-revival` / `july2023-python:1` | 本地沙箱的 Docker 上下文与镜像 |
 | `SANDBOX_IDLE_MINUTES` | 20 | 沙箱空闲多久后视为过期 |
 | `MAX_SANDBOXES` | 4 | 同时运行的沙箱上限；达到上限时回收最久未用的空闲沙箱 |
-| `EXECUTION_TIMEOUT_MS` | 120000 | 单次生成（含工具调用）的等待上限；超时后销毁沙箱 |
+| `EXECUTION_TIMEOUT_MS` | 120000 | 单次 Python 执行（沙箱 RPC）和连接模型的上限 |
+| `REPLY_IDLE_TIMEOUT_MS` | 300000 | 模型无输出多久后停止整条回复（工具运行期间暂停计时）；超时后销毁沙箱 |
+| `REPLY_TIMEOUT_MS` | 1800000 | 整条回复的绝对上限 |
 | `MAX_TOOL_ROUNDS` / `MAX_TOOL_CALLS` | 5 / 8 | 每条回答最多的工具轮数 / 工具调用次数 |
 | `MAX_UPLOAD_MB` / `MAX_SESSION_MB` | 20 / 100 | 单个文件上限 / 每个浏览器会话的文件总量上限 |
 | `FILE_TTL_HOURS` / `SESSION_TTL_HOURS` | 24 / 720 | 文件和浏览器会话的保留期 |
@@ -270,7 +272,7 @@ flowchart TD
   E -- continue --> E4[续写最后一条<br/>incomplete 的助手消息]
   E2 & E3 --> F[新分支：销毁旧容器<br/>防止沿用被丢弃分支的变量]
   E1 & E4 & F --> G[保存并发出 SSE chat]
-  G --> H["generate()<br/>整体受 EXECUTION_TIMEOUT_MS 限制"]
+  G --> H["generate()<br/>整体受 REPLY_IDLE_TIMEOUT_MS / REPLY_TIMEOUT_MS 限制"]
   H -- 成功 --> I[status = completed]
   H -- 超时 / 停止 / 出错 --> J[status = stopped / failed<br/>Docker：销毁容器并标记过期]
   I & J --> K{标题仍是 New chat？}
@@ -414,7 +416,7 @@ stateDiagram-v2
   已过期 --> 创建中: 下一条消息：<br/>消息内显示 'Code interpreter session expired'，<br/>重新放入上传文件
 ```
 
-- **名额与回收**：上限为 `MAX_SANDBOXES`（默认 4）。满额时按最后使用时间回收最旧的空闲沙箱。最后使用时间取进程内记录、会话里保存的 `containerLastUsed` 和容器启动时间三者中最新的一个，因此重启后依然准确。最近 `EXECUTION_TIMEOUT_MS + 30s` 内用过的沙箱和本会话自己的沙箱不会被回收；全部都在忙时才报错。
+- **名额与回收**：上限为 `MAX_SANDBOXES`（默认 4）。满额时按最后使用时间回收最旧的空闲沙箱。最后使用时间取进程内记录、会话里保存的 `containerLastUsed` 和容器启动时间三者中最新的一个，因此重启后依然准确。最近 `EXECUTION_TIMEOUT_MS + 30s` 内用过的沙箱、正在生成回复的会话的沙箱和本会话自己的沙箱不会被回收；全部都在忙时才报错。
 - **孤儿清理**：每分钟一次的清理任务会删除没有任何会话引用、且空闲超过窗口的 `revival-ci-*` 容器，例如被中断的测试遗留的容器。
 - **文件名**：上传文件在沙箱里使用原文件名（`/mnt/data/sales_2023.csv`），重名时为 `name (1).ext`。映射保存在 `chat.containerNames`，重置后保持不变。
 
@@ -538,6 +540,14 @@ flowchart TD
 
 ---
 
+### 10.9 可选功能（`app/options.ts`）
+
+Settings → Optional features 的开关保存在浏览器 localStorage。`verifyExecution`、`style2023`、`context8k`、`speed2023` 通过消息请求的 `options` 字段（zod 严格校验，缺省全部为 false）传给服务器；其余只影响前端。删除账户走 `DELETE /api/account`（需邮箱 + `DELETE`，Demo 账号拒绝），先逐个 `deleteChat` 清理容器和文件，再由 `deleteUserAccount` 在一个事务里删除分享、用量、会话锚点（级联自定义指令与插件密钥）和用户（级联发票）。zip 导出由 `server/zip.ts` 以 store 模式生成，无新依赖。详见 `docs/ui-restoration-notes.md` 第 13 节。
+
+### 10.10 提示缓存（省 token）
+
+OpenAI 会自动缓存相同的提示前缀（≥1024 token），命中部分按缓存价计费且更快。为让前缀保持稳定：Code Interpreter 指令里的时间只到日期（原来是毫秒级时间戳，每次请求都不同，导致其后的整段对话都无法命中）；工具预算说明不再写“当前已用几轮”，实时余量只放在每个工具结果的 `_tool_budget` 里。每个对话的请求带 `prompt_cache_key: revival-<chatId>`（`PROMPT_CACHE_KEY=off` 关闭），可选 `PROMPT_CACHE_RETENTION=24h`；若网关以 400 拒绝这两个参数，自动去掉重试，并在本次进程内不再发送。每次模型请求在终端打印一行 `[tokens] … input N (cached M, P%) · output K`，Settings → Backend 显示服务器启动以来的命中率。
+
 ## 11. 安全边界
 
 - **宿主不执行模型代码**：Python 只在无网络、只读、低权限、限资源的独立容器中运行。
@@ -582,3 +592,20 @@ RUN_DOCKER_TESTS=1 node --env-file-if-exists=.env --import tsx --test tests/dock
 - 应用的 Docker Compose 部署和跨主机 HTTPS 未验收。
 - 前端仍保留对 `container_expired` 事件的处理，但服务端已不再发送该事件（过期改为自动重启）。可以删除，不影响功能。
 - 字体为系统字体（Söhne 为专有字体，不分发），这是与原版观感差异最大的一项。
+
+### 10.11 界面语言（i18n）
+
+- `app/i18n.ts`：模块级当前语言 + `useSyncExternalStore` 订阅；`App` 调用 `useLang()`，切换语言时整棵树重新渲染（项目里没有 `React.memo`，所以不会漏掉子组件）。
+- `tx(key, vars)`：`DICTS[lang][key] ?? key`，再替换 `{var}`。英文是源语言，也是回退。
+- 日期：`formatDate()` 用对应 locale（en-US / zh-CN / ja-JP）；侧边栏月份分组随语言重新计算。
+- 服务器返回的错误文字（如 `message.error`、沙箱原因）在前端经 `tx()` 显示，所以只翻译已知的固定句子，未知内容原样显示英文。
+- 详见 `docs/ui-restoration-notes.md` §14。
+
+### 10.12 自适应工具预算与沙盒镜像 2
+
+- `server/complexity.ts`：纯函数 `classifyComplexity`，按附件、子任务数、中英日关键词、长度和上下文（"继续"、上次报错）打分，映射到 T0–T4（`TIER_LIMITS`）。60 条样例见 `tests/fixtures/complexity.json`。
+- `server/provider.ts`：仅本地 Docker 代码解释器启用（插件和 `TOOL_BUDGET_MODE=fixed` 仍用 `MAX_TOOL_*`）。每轮先收集工具结果，轮末统一结算：修复额度（失败一次 +1 轮 +1 次，最多 2 次）、同一错误连续两次熔断、单条回复总时长熔断，然后把同一份 `_tool_budget` 写入本轮所有结果。熔断原因写在 `_tool_budget.paused_because`。
+- `server/prompts.ts`：`buildToolBudgetBlock` 对任何预算状态返回同一段文字，系统指令在一条回复内和不同档位之间都不变（测试覆盖），保证提示缓存命中。Docker 提示词中的库列表来自镜像标签。
+- Python 输出回传给模型前用 `truncateForModel` 截到约 `TOOL_OUTPUT_MODEL_TOKENS`（6400）token。
+- 沙盒资源改为可配置（`SANDBOX_MEMORY_MB` / `SANDBOX_DATA_MB` / `SANDBOX_CPUS`，默认 1 GiB / 256 MiB / 1），启动时校验 tmpfs 不会挤占 Python 所需内存。
+- 镜像 `july2023-python:2` 见 `docs/local-docker.md`“镜像内容”。
